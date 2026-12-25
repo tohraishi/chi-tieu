@@ -1,0 +1,12 @@
+/* Riêng cho iPhone. Chữ trong ô nhập từ 16px để Safari không tự phóng to màn hình. */
+input:not([type=file]),textarea{font-size:calc(16px*var(--z))!important}
+.amt input{font-size:calc(32px*var(--z))!important}.amt input.long{font-size:clamp(20px,7vw,32px)!important}
+body,.full form{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+body{padding-top:env(safe-area-inset-top)}
+.full{height:var(--shown,100%);top:var(--from,0);bottom:auto}
+.full form{padding-top:env(safe-area-inset-top)}
+.full footer,#viewer .acts{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#install{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding:max(28px,env(safe-area-inset-top)) 24px 28px;font-size:17px;line-height:1.5}
+#install img{width:72px;height:72px;border-radius:17px;display:block}#install h1{font-size:26px;line-height:1.2;margin:16px 0 8px}
+#install ol{padding-left:22px;margin:18px 0}#install li{margin-bottom:12px;padding-left:4px}#install svg{width:20px;height:20px;vertical-align:-4px;color:var(--accent)}
+#install p{color:var(--mute)}
