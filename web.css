@@ -1,10 +1,12 @@
-/* Riêng cho iPhone. Chữ trong ô nhập từ 16px để Safari không tự phóng to màn hình. */
-input:not([type=file]),textarea{font-size:calc(16px*var(--z))!important}
-.amt input{font-size:calc(32px*var(--z))!important}.amt input.long{font-size:clamp(20px,7vw,32px)!important}
+/* Riêng cho iPhone. Chữ trong ô nhập từ 16px để Safari không tự phóng to màn hình. Ô số tiền trong app.css lúc nào cũng từ 16px nên để nguyên. */
+input:not([type=file],.amt input),textarea{font-size:calc(16px*var(--z))!important}
 body,.full form{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 body{padding-top:env(safe-area-inset-top)}
 .full{height:var(--shown,100%);top:var(--from,0);bottom:auto}
 .full form{padding-top:env(safe-area-inset-top)}
+/* Hộp thoại nhỏ nằm giữa phần màn hình còn thấy, để bàn phím không che nút Lưu. */
+.small{top:var(--from,0px);bottom:calc(100% - var(--from,0px) - var(--shown,100%));max-height:calc(var(--shown,100%) - 16px);overflow:auto}
+.away body>*{visibility:hidden!important}
 .full footer,#viewer .acts{padding-bottom:max(12px,env(safe-area-inset-bottom))}
 #install{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding:max(28px,env(safe-area-inset-top)) 24px 28px;font-size:17px;line-height:1.5}
 #install img{width:72px;height:72px;border-radius:17px;display:block}#install h1{font-size:26px;line-height:1.2;margin:16px 0 8px}

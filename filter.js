@@ -8,9 +8,14 @@ const resetFilter = () => { F = freshFilter(); };
 const fullDate = d => shortDate(d) + '.' + d.slice(0, 4);
 const WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 
-// Sau khi lưu, chuyển tới chỗ nhìn thấy khoản vừa lưu.
-function showDate(date) {
+// Sau khi lưu, chuyển tới chỗ nhìn thấy khoản vừa lưu. made: khoản mới ghi; ô tìm kiếm hoặc bộ lọc đang che khoản đó thì bỏ đi.
+// movedTo: tháng app tự chuyển tới, không phải tháng người dùng tự chọn xem.
+let movedTo = '';
+function showDate(date, made) {
+  if (made && !(findExpenses(query.trim(), [made]).length && matches(made, {...F, mode: 'all'}))) { query = ''; F.cats = new Set(); F.min = F.max = null; }
+  if (made && look() === 'calendar') openDay = date;
   if (F.mode !== 'month' && inPeriod(date, F)) return;
+  if (F.mode !== 'month' || month !== date.slice(0, 7)) movedTo = date.slice(0, 7);
   F.mode = 'month'; month = date.slice(0, 7);
 }
 function periodName(f) {
@@ -133,6 +138,6 @@ function openFilter(sharing) {
   $('fMin').oninput = $('fMax').oninput = e => { capAmount(e.target, s => parseAmount(s, UNITS[d.unit]), MAX_INPUT); count(); };
   $('fReset').onclick = () => { d = sharing ? freshSift() : {...freshFilter(), month: isoDate(new Date()).slice(0, 7)}; $('filter').querySelector('.err').textContent = ''; fill(); };
   fill();
-  submit('filter', () => { const bad = problem(); if (bad) throw new Error(bad); if (sharing) SF = d; else ({month, ...F} = d); });
+  submit('filter', () => { const bad = problem(); if (bad) throw new Error(bad); if (sharing) SF = d; else { ({month, ...F} = d); movedTo = ''; } });
   $('filter').querySelector('.body').scrollTop = 0; document.activeElement.blur();
 }

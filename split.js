@@ -83,8 +83,40 @@ function openNet(f) {
     call('setPaid', {ids, paid: true}); if ($('debt').open) $('debt').close();
     setTimeout(() => toast('Đã bù trừ với ' + name + '.', () => { call('setPaid', {ids, paid: false}); reload(); toast('Đã hoàn tác.'); }));
     return '';
-  });
+  }, () => openNet(f));
 }
+
+// ----- Khoản đã ghi cả số tiền vào Sổ chi trước khi chia: để cả hai thì tính hai lần -----
+// Cùng số tiền, lệch không quá một ngày, và không phải phần chia của hóa đơn hay chuyến đi khác. Trùng tên thì lấy trước.
+const sameName = (e, title) => !!title.trim() && lower(e.description) === lower(title);
+function wholeEntry(amount, date, title) {
+  if (!(amount > 0)) return null;
+  const shared = new Set([...S.bills.map(b => b.expenseId), ...S.trips.flatMap(t => t.made ? t.made.expenses : [])]);
+  return S.expenses.filter(e => !shared.has(e.id) && grossOf(e) === amount && Math.abs(daysApart(e.date, date)) <= 1).sort((a, b) => sameName(b, title) - sameName(a, title))[0] || null;
+}
+// Ô "Bỏ khoản ... đã ghi" trong form: tự tích khi trùng tên, còn lại để người dùng tự xem.
+function twinBox(id) {
+  const box = $(id), line = $(id + 'Row');
+  let found = null, chosen = false;
+  box.checked = false; line.hidden = true; box.onchange = () => { chosen = true; };
+  return {
+    look(amount, date, title) {
+      const e = wholeEntry(amount, date, title);
+      if (!e || !found || e.id !== found.id) chosen = false;
+      found = e; line.hidden = !e;
+      if (!chosen) box.checked = !!e && sameName(e, title);
+      if (e) line.querySelector('span').textContent = 'Bỏ khoản ' + (e.description || e.category) + ' ' + plainMoney(grossOf(e)) + ' ngày ' + shortDate(e.date) + ' đang có trong Sổ chi, để khỏi tính hai lần';
+    },
+    get: () => box.checked ? found : null
+  };
+}
+// Khoản cũ vào Vừa xóa. Lịch hẹn và khoản cố định đang trỏ tới nó thì trỏ sang khoản made là phần của mình; 0 là không có.
+function giveWay(old, made) {
+  S.events.forEach(e => Object.entries(e.log || {}).filter(x => x[1] === old.id).forEach(([day]) => call('eventDone', {id: e.id, at: day + e.at.slice(10), spent: made})));
+  S.fixed.filter(f => f.spent === old.id).forEach(f => call('fixedDone', {id: f.id, month: f.done, spent: made}));
+  call('deleteExpense', {id: old.id});
+}
+const gaveWay = old => old ? ' Khoản ' + plainMoney(grossOf(old)) + ' ghi trước đó đã chuyển vào Vừa xóa.' : '';
 
 const avatar = name => h('span', {className: 'ico face a' + [...name.toLowerCase()].reduce((n, c) => n * 31 + c.codePointAt(0) >>> 0, 7) % 6, ariaHidden: 'true'}, [...name][0].toUpperCase());
 
@@ -132,9 +164,11 @@ function splitView() {
   const tabs = h('div', {className: 'seg four tabs'}, ...[['people', 'Bạn bè'], ['bills', 'Hóa đơn'], ['owe', 'Tôi nợ'], ['trips', 'Chuyến đi']].map(([id, label]) =>
     h('button', {ariaPressed: String(splitTab === id), onclick: () => { splitTab = id; render(); }}, label)));
   const remindLine = name => { const r = reminderOf(name), text = reminderText(r).split(' · ')[0].replace(/\d+:\d+, (?=\d)/, ''); return text && h('small', {className: isDue(r) ? 'bad' : ''}, text); };
+  // Chỉ tính tiền đã đưa cho các hóa đơn còn thiếu, không cộng cả những hóa đơn cũ đã xong.
+  const partOf = f => sum(f.paid.filter(s => f.open.some(o => o.bill === s.bill)));
   const owingRow = f => h('div', {className: 'friend'},
     h('button', {className: 'item', onclick: () => openDebt(f)}, avatar(f.name),
-      h('span', {}, f.name, h('small', {}, f.paid.length ? 'Đã trả ' + money(sum(f.paid)) : f.open.length + ' hóa đơn'), remindLine(f.name)), h('span', {className: 'n bad'}, money(sum(f.open)))),
+      h('span', {}, f.name, h('small', {}, partOf(f) ? 'Đã đưa ' + money(partOf(f)) : f.open.length + ' hóa đơn'), remindLine(f.name)), h('span', {className: 'n bad'}, money(sum(f.open)))),
     h('button', {className: 'pill', ariaLabel: f.name + ' đã trả hết', onclick: () => settle(f.open, f.name)}, 'Đã trả'));
   const clearRow = f => h('button', {className: 'item', onclick: () => openDebt(f)}, avatar(f.name),
     h('span', {}, f.name, h('small', {}, 'Trả gần nhất ' + shortDate(f.paid.reduce((m, s) => s.paidOn > m ? s.paidOn : m, '')))), h('span', {className: 'n done'}, money(sum(f.paid))));
@@ -192,7 +226,7 @@ function openDebt({name, open: list, paid}) {
   draw();
   $('dRemind').style.display = $('dOk').style.display = $('dShare').style.display = list.length ? '' : 'none';
   $('dShare').onclick = () => {
-    const l = chosen(), lines = l.map(s => '- ' + (s.bill.title || s.bill.category) + ' (' + shortDate(s.bill.date) + '): ' + fullMoney(s.amount));
+    const l = chosen(), given = s => sum(paid.filter(x => x.bill === s.bill)), lines = l.map(s => '- ' + (s.bill.title || s.bill.category) + ' (' + shortDate(s.bill.date) + '): ' + (given(s) ? 'đã đưa ' + fullMoney(given(s)) + ', còn ' : '') + fullMoney(s.amount));
     try { call('shareText', {text: name + (reminderOf(name).sentOn ? ' ơi, mình nhắc lại phần chia tiền nhé:\n' : ' ơi, mình gửi phần chia tiền nhé:\n') + lines.join('\n') + (l.length > 1 ? '\nTổng: ' + fullMoney(sum(l)) : '') + payText()}); reminded(name); reload(); schedule(); } catch (e) { toast(e.message); }
   };
   d.querySelector('.err').textContent = '';
@@ -208,7 +242,8 @@ function openReceive(name, list, mine = false) {
   $('qTitle').textContent = mine ? 'Trả ' + name + ' một phần' : name + ' đưa trước'; $('qLabel').textContent = mine ? 'Số tiền vừa trả' : 'Số tiền vừa nhận';
   const field = amountField('qAmount', 0, unitFor([owed]), f => {
     const n = $('qAmount').value.trim() ? f.read() : 0;
-    $('qLeft').textContent = !(n > 0) ? left(plainMoney(owed)) + '.' : n > owed ? 'Nhiều hơn số còn thiếu ' + plainMoney(owed) + '.' : n === owed ? 'Vừa đủ, ' + (mine ? 'bạn' : name) + ' hết nợ phần này.' : 'Còn thiếu ' + plainMoney(owed - n) + '.';
+    // Chưa gõ gì thì theo lựa chọn ẩn số tiền; gõ rồi thì hiện số để so.
+    $('qLeft').textContent = !(n > 0) ? left(money(owed)) + '.' : n > owed ? 'Nhiều hơn số còn thiếu ' + plainMoney(owed) + '.' : n === owed ? 'Vừa đủ, ' + (mine ? 'bạn' : name) + ' hết nợ phần này.' : 'Còn thiếu ' + plainMoney(owed - n) + '.';
   });
   submit('receive', () => {
     const amount = field.read();
@@ -221,12 +256,18 @@ function openReceive(name, list, mine = false) {
   $('qAmount').focus();
 }
 
+// Các phần của một người: những lần đã đưa giữ nguyên, phần còn lại là chưa trả. Đã trả đủ mà sửa số thì vẫn là đã trả đủ.
+function sharesOf({name, got = [], paidOn}, left) {
+  const out = [];
+  got.forEach((s, i) => { const n = paidOn && i === got.length - 1 ? left : Math.min(s.amount, left); left -= n; if (n) out.push({person: name, amount: n, paidOn: s.paidOn}); });
+  return left ? [...out, {person: name, amount: left, paidOn: ''}] : out;
+}
 function openBill(b) {
   // Mỗi người: text rỗng nghĩa là chia đều, có số nghĩa là đã ấn định.
   let owe = b ? b.owe : splitTab === 'owe';
   let rows = [{me: true, name: 'Tôi', text: '', paidOn: ''}], cat = b ? b.category : 'Ăn uống';
   if (b && !owe) {
-    const mine = b.total - sum(b.shares), all = b.shares.map(s => ({name: s.person, paidOn: s.paidOn, amount: s.amount, text: ''}));
+    const mine = b.total - sum(b.shares), all = [...groupBy(b.shares, s => s.person)].map(([name, list]) => { const got = list.filter(s => s.paidOn); return {name, got, paidOn: got.length === list.length ? got.map(s => s.paidOn).sort().pop() : '', amount: sum(list), text: ''}; });
     rows = mine ? [{me: true, name: 'Tôi', amount: mine, text: '', paidOn: ''}, ...all] : all;
     // Mở lại: ai đã trả thì giữ nguyên số. Những người khác chỉ để chia đều nếu chia đều đúng ra số đã lưu.
     const even = splitBill(b.total, rows.map(r => ({me: r.me, amount: r.paidOn ? r.amount : null})));
@@ -243,8 +284,8 @@ function openBill(b) {
   const drawLenders = () => $('bLenderChips').replaceChildren(...people().filter(p => p !== $('bLender').value).slice(0, 8).map(p => h('button', {type: 'button', onclick: () => { $('bLender').value = p; $('bill').querySelector('.err').textContent = ''; drawLenders(); }}, p)));
   choose($('bWho'), WHO, () => WHO[+owe], v => { owe = v === WHO[1]; drawWho(); update(); });
   drawWho(); drawLenders();
-  $('bTitle').value = b ? b.title : ''; dateField($('bDate'), b ? b.date : defaultDate()); $('bName').value = '';
-  $('bLog').checked = b ? !!b.expenseId : true;
+  $('bTitle').value = b ? b.title : ''; dateField($('bDate'), b ? b.date : defaultDate(), () => update()); $('bName').value = ''; $('bTitle').oninput = () => update();
+  $('bLog').checked = b ? !!b.expenseId : true; $('bLog').closest('label').style.display = b && fromTrip(b) ? 'none' : '';
   methodField($('bMethod'), (b ? b.method : lastMethod()) || undefined); usePhotos('bPhotos', b);
   // Ngày và phương thức đang chọn hiện ở dòng thu gọn, để thấy được mà không cần mở.
   const note = () => { $('bMore').querySelector('small').textContent = $('bDate').textContent + ' · ' + $('bMethod').value + (photos.length ? ' · ' + photos.length + ' ảnh' : ', ảnh hóa đơn'); };
@@ -253,8 +294,8 @@ function openBill(b) {
   categoryField($('bCat'), cats, cat, v => { cat = v; });
 
   // Được hoàn: ô số tiền vẫn là số lúc đầu, b.total là phần còn lại đem chia.
-  const refund = b && b.refund || 0, canRefund = !!b && !owe;
-  let field, refundField, base = [], kept = [], giveBack = [];
+  const refund = b && b.refund || 0, canRefund = !!b && !owe, twin = twinBox('bTwin');
+  let field, refundField, base = [], kept = [];
   const backNow = () => $('bRefund').value.trim() ? refundField.read() : 0;
   const compute = () => {
     const all = field.read(), back = canRefund && refundField ? backNow() : 0, total = all - back;
@@ -265,9 +306,11 @@ function openBill(b) {
     if (!rows.some(r => !r.me)) return {error: 'Hãy thêm ít nhất một người bạn.', quiet: true};
     const parts = rows.map(r => ({me: r.me, amount: r.text.trim() ? field.parse(r.text) : null}));
     const bad = parts.findIndex(p => p.amount !== null && !(p.amount > 0));
-    return bad >= 0 ? {error: 'Phần của ' + rows[bad].name + ' chưa đúng.'} : {total, ...splitBill(total, parts)};
+    const whose = bad >= 0 && (rows[bad].me ? 'bạn' : rows[bad].name);
+    return bad >= 0 ? {error: 'Phần của ' + whose + (parts[bad].amount === 0 ? ' đang là 0. Không chia cho ' + whose + ' thì bấm dấu x.' : ' chưa đúng.')} : {total, ...splitBill(total, parts)};
   };
   const update = () => {
+    twin.look(!b && !owe && field ? field.read() : 0, $('bDate').value, $('bTitle').value);
     if (owe) { $('bLogText').textContent = 'Ghi khoản này vào sổ chi'; return; }
     const c = compute(), inputs = $('bPeople').querySelectorAll('input'), me = c.amounts ? rows.reduce((s, r, i) => s + (r.me ? c.amounts[i] : 0), 0) : 0;
     inputs.forEach((x, i) => x.placeholder = c.amounts ? field.format(c.amounts[i]) : '–');
@@ -278,27 +321,25 @@ function openBill(b) {
   const add = name => {
     name = name.normalize('NFC').trim().replace(/\s+/g, ' '); if (!name) return;
     name = everyone().find(p => p.toLowerCase() === name.toLowerCase()) || name;
-    if (!rows.some(r => !r.me && r.name.toLowerCase() === name.toLowerCase())) rows.push({name, text: '', paidOn: ''});
+    if (!rows.some(r => !r.me && r.name.toLowerCase() === name.toLowerCase())) rows.push(base.find(r => r.name === name) || {name, text: '', paidOn: ''});
     $('bName').value = ''; draw();
   };
   // Vừa nhập số được hoàn: mọi phần giảm theo cùng tỉ lệ, kể cả của người đã trả, và nhắc đưa lại phần họ trả dư. Đã tự sửa các phần thì để nguyên.
   const rescale = () => {
     const all = field.read(), back = backNow(), net = all - back;
     if (!b || all !== b.total + refund || !(back >= 0) || net <= 0 || rows.length !== kept.length || rows.some((r, i) => r !== kept[i] || r.text !== r.auto)) return;
-    const unit = [b.total, net, ...base.map(r => r.amount)].every(n => n % 1000 === 0) ? 1000 : 1, part = new Map(), groups = [...groupBy(base, r => r.me ? '' : r.name)];
-    groups.forEach(([, list]) => {
-      let want = Math.round(sum(list) * net / b.total / unit) * unit;
-      [...list].sort((x, y) => !x.paidOn - !y.paidOn).forEach((r, i) => { const n = i < list.length - 1 ? Math.min(r.amount, want) : want; part.set(r, n); want -= n; });
-    });
+    const unit = [b.total, net, ...base.map(r => r.amount)].every(n => n % 1000 === 0) ? 1000 : [b.total, net, ...base.map(r => r.amount)].every(n => n % 10 === 0) ? 10 : 1, part = new Map(base.map(r => [r, Math.round(r.amount * net / b.total / unit) * unit]));
     const last = base.find(r => r.me) || base.filter(r => !r.paidOn).pop() || base[base.length - 1];
     part.set(last, part.get(last) + net - [...part.values()].reduce((n, x) => n + x, 0));
     if ([...part.values()].some(n => n < 0)) return;
-    const paidBy = (list, amount) => list.filter(r => r.paidOn).reduce((n, r) => n + amount(r), 0);
-    giveBack = groups.map(([name, list]) => [name, paidBy(list, r => r.amount) - paidBy(list, r => part.get(r))]).filter(x => x[1] > 0);
     kept = base.filter(r => part.get(r) > 0); rows = [...kept];
+    if (field.unit !== 'đồng' && unitFor(kept.filter(r => r.fixed).map(r => part.get(r))) === 'đồng') fillAmount(all, 'đồng');
     kept.forEach(r => { r.text = r.auto = r.fixed ? field.format(part.get(r)) : ''; });
   };
-  const giveText = () => giveBack.length ? ' Đưa lại ' + giveBack.map(([name, n]) => name + ' ' + plainMoney(n)).join(', ') + ' vì đã trả theo số cũ.' : '';
+  const giveText = () => {
+    const c = compute(), back = c.amounts ? base.filter(r => r.got).map(r => [r.name, sum(r.got) - (rows.includes(r) ? c.amounts[rows.indexOf(r)] : 0)]).filter(x => x[1] > 0) : [];
+    return back.length ? ' Đưa lại ' + back.map(([name, n]) => name + ' ' + plainMoney(n)).join(', ') + ' vì đã trả theo số cũ.' : '';
+  };
   const refundLeft = () => {
     const all = field.read(), back = backNow();
     $('bRefundLeft').textContent = !(back > 0) || !(all > 0) ? 'Nhập tổng số cả nhóm được hoàn. App trừ ra rồi chia lại cho mọi người.' : back > all ? '' : back === all ? 'Hoàn đủ thì hóa đơn này được xóa.' : 'Hóa đơn còn ' + plainMoney(all - back) + '.' + giveText();
@@ -317,18 +358,23 @@ function openBill(b) {
   $('bPaid').hidden = !$('bPaid').children.length;
   const longer = s => s.length > 11 ? 'longer' : '';
   const draw = () => {
-    $('bPeople').replaceChildren(...rows.map(r => h('div', {className: 'who'}, h('span', {}, r.name, r.paidOn && h('small', {}, 'Đã trả ' + shortDate(r.paidOn))),
+    $('bPeople').replaceChildren(...rows.map(r => h('div', {className: 'who'}, h('span', {}, r.name, r.got && r.got.length > 0 && h('small', {}, r.paidOn ? 'Đã trả ' + shortDate(r.paidOn) : 'Đã đưa ' + plainMoney(sum(r.got)))),
       h('input', {className: longer(r.text), inputMode: 'decimal', autocomplete: 'off', value: r.text, ariaLabel: 'Phần của ' + r.name + ', ' + field.unit, oninput: e => { capAmount(e.target, field.parse, field.max); r.text = e.target.value; e.target.className = longer(r.text); update(); }}), h('em', {}, field.unit.split(' ')[0]),
-      h('button', {type: 'button', ariaLabel: 'Bỏ ' + r.name, onclick: () => { rows = rows.filter(x => x !== r); draw(); }}, svg(X)))));
+      h('button', {type: 'button', ariaLabel: 'Bỏ ' + r.name, onclick: () => {
+        const at = rows.indexOf(r); rows = rows.filter(x => x !== r); draw();
+        // Bỏ người đã đưa tiền thì số đã đưa cũng mất theo khi lưu.
+        if (r.got && r.got.length) toast(r.name + ' đã đưa ' + plainMoney(sum(r.got)) + ' cho hóa đơn này. Lưu thì app bỏ luôn số đã đưa.', () => { if (!rows.includes(r)) rows.splice(at, 0, r); draw(); });
+      }}, svg(X)))));
     const rest = people().filter(p => !rows.some(r => r.name === p && !r.me)).slice(0, 12);
     $('bFriends').replaceChildren(...(rows.some(r => r.me) ? [] : [h('button', {type: 'button', onclick: () => { rows.unshift({me: true, name: 'Tôi', text: '', paidOn: ''}); draw(); }}, '+ Tôi')]),
       ...rest.map(p => h('button', {type: 'button', onclick: () => add(p)}, '+ ' + p)));
     update();
   };
-  amountField('bAmount', b && b.total + refund, b ? unitFor([b.total + refund, ...rows.map(r => r.amount || 0)]) : undefined, f => {
-    if (!field) { field = f; rows.forEach(r => { r.text = r.auto = r.fixed ? f.format(r.amount) : ''; }); base = kept = [...rows]; }
-    draw(); if (refundField) refundLeft();
+  const fillAmount = (value, unit) => amountField('bAmount', value, unit, f => {
+    if (!field) { rows.forEach(r => { r.text = r.auto = r.fixed ? f.format(r.amount) : ''; }); base = kept = [...rows]; }
+    field = f; draw(); if (refundField) refundLeft();
   });
+  fillAmount(b && b.total + refund, b ? unitFor([b.total + refund, ...rows.map(r => r.amount || 0)]) : undefined);
   amountField('bRefund', refund, unitFor([b ? b.total + refund : 0, refund]), f => { const first = !refundField; refundField = f; if (!first) { rescale(); draw(); } refundLeft(); });
   $('bAdd').onclick = () => { add($('bName').value); $('bName').focus(); };
   $('bName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add($('bName').value); } };
@@ -348,7 +394,7 @@ function openBill(b) {
     const person = everyone().find(p => p.toLowerCase() === name.toLowerCase()) || name;
     call('saveBill', {id: b ? b.id : 0, owe: true, total, title: $('bTitle').value, date: $('bDate').value, category: cat, method: $('bMethod').value, log, photos, shares: whole ? [{person, amount: total, paidOn: done[0].paidOn}] : [...done.map(s => ({person, amount: s.amount, paidOn: s.paidOn})), ...(left ? [{person, amount: left, paidOn: ''}] : [])]});
     if (!b) { splitTab = 'owe'; settled.owe = false; resetSift(); }
-    welcome([person]); showDate($('bDate').value);
+    welcome([person]); showDate($('bDate').value, !b && log && {date: $('bDate').value, amount: total, category: cat, description: $('bTitle').value, note: ''});
     return (left ? 'Đã lưu. Bạn nợ ' + person + ' ' + plainMoney(left) : 'Đã lưu, khoản này đã trả xong') + (log ? ', khoản chi đã vào sổ.' + overWarning(cat, $('bDate').value) : '.');
   };
   submit('bill', () => {
@@ -363,13 +409,15 @@ function openBill(b) {
     if (!cat) throw new Error('Hãy chọn mục chi.');
     if (!$('bDate').value) throw new Error('Hãy chọn ngày.');
     const mine = rows.reduce((s, r, i) => s + (r.me ? c.amounts[i] : 0), 0), log = $('bLog').checked && mine > 0;
-    call('saveBill', {id: b ? b.id : 0, total: c.total, refund: back, title: $('bTitle').value, date: $('bDate').value, category: cat, method: $('bMethod').value, log, photos,
-      shares: rows.flatMap((r, i) => r.me ? [] : [{person: r.name, amount: c.amounts[i], paidOn: r.paidOn}])});
+    const old = twin.get();
+    const saved = call('saveBill', {id: b ? b.id : 0, total: c.total, refund: back, title: $('bTitle').value, date: $('bDate').value, category: cat, method: $('bMethod').value, log, photos: old ? [...new Set([...photos, ...old.photos])] : photos,
+      shares: rows.flatMap((r, i) => r.me ? [] : sharesOf(r, c.amounts[i]))});
+    if (old) giveWay(old, call('state').bills.find(x => x.id === saved).expenseId);
     welcome(rows.filter(r => !r.me && !(b && b.shares.some(x => x.person === r.name))).map(r => r.name));
     if (!b && splitTab === 'owe') splitTab = 'people';
     if (!b) { settled.people = settled.bills = false; resetSift(); } // hóa đơn mới luôn hiện ngay trong danh sách
-    showDate($('bDate').value);
-    return log ? 'Đã chia. Phần của bạn ' + plainMoney(mine) + ' đã vào sổ chi.' + giveText() + overWarning(cat, $('bDate').value) : 'Đã lưu hóa đơn chung.' + giveText();
+    showDate($('bDate').value, !b && log && {date: $('bDate').value, amount: mine, category: cat, description: $('bTitle').value, note: ''});
+    return log ? 'Đã chia. Phần của bạn ' + plainMoney(mine) + ' đã vào sổ chi.' + gaveWay(old) + giveText() + overWarning(cat, $('bDate').value) : 'Đã lưu hóa đơn chung.' + gaveWay(old) + giveText();
   });
   $('bill').querySelector('.body').scrollTop = 0;
   if (!b) $('bTitle').focus(); else document.activeElement.blur();

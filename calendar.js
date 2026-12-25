@@ -2,6 +2,8 @@
 'use strict';
 const CALENDAR = 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5';
 const addDays = n => { const d = new Date(); return isoDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+// Ngày trong một câu: chỉ ghi năm khi khác năm nay.
+const dayText = d => d.slice(0, 4) === addDays(0).slice(0, 4) ? shortDate(d) : fullDate(d);
 function dayName(date) {
   const year = date.slice(0, 4) === addDays(0).slice(0, 4) ? '' : '.' + date.slice(0, 4), w = new Date(date + 'T00:00:00').getDay();
   return (date === addDays(0) ? 'Hôm nay, ' : date === addDays(-1) ? 'Hôm qua, ' : date === addDays(1) ? 'Ngày mai, ' : (w ? 'T' + (w + 1) : 'CN') + ', ') + shortDate(date) + year;

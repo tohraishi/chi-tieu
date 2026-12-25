@@ -1,18 +1,24 @@
 // Trình bày file Excel: cả app (appSheets) và một chuyến đi (tripSheets). Bảng số liệu lấy từ tables.js.
 'use strict';
-const INK = {main: '067A50', deep: '0B4F36', tint: 'E3F3EB', card: 'F1F8F4', line: 'DDE6E1', text: '1F2A25', mute: '6B7A73', bad: 'C62828', badTint: 'FDECEA', near: '8A5A00', nearTint: 'FFF4D6', ask: 'FFFAE8'};
-const GROUP_INK = [['1D5FAE', 'E6F0FB'], ['A8470F', 'FDEDE1'], ['067A50', 'E3F3EB']]; // theo thứ tự GROUPS
+const INK = {text: '1F2A25', mute: '6B7A73', good: '067A50', goodTint: 'E3F3EB', bad: 'C62828', badTint: 'FDECEA', near: '8A5A00', nearTint: 'FFF4D6', ask: 'FFFAE8'};
+const GROUP_INK = [['1D5FAE', 'E6F1FD'], ['A82E70', 'FDEAF4'], ['067A50', 'D2F4E4']]; // theo thứ tự GROUPS, cùng màu với các nhóm trong app
 const MONEY = '#,##0', MONEY_D = '#,##0" đ";-#,##0" đ"';
 const vnDate = d => d.split('-').reverse().join('.');
 // Ô có kiểu riêng. f là công thức, v là kết quả đã tính sẵn.
 const box = (v, style = {}, f = '') => ({cell: true, v, style, f});
 const colName = x => String.fromCharCode(65 + x);
-const BASE = {color: INK.text, line: INK.line, indent: 1};
+const BASE = {color: INK.text, line: '', indent: 1};
+// Các màu còn lại pha từ màu chủ đạo đang chọn trong app, tính lại ở mỗi lần xuất.
+function dip() {
+  const from = TINTS[tintKey()][1], mix = (to, part) => [1, 3, 5].map(i => pad(Math.round(parseInt(from.slice(i, i + 2), 16) * (1 - part) + to * part).toString(16))).join('').toUpperCase();
+  Object.assign(INK, {main: mix(0, 0), deep: mix(0, .35), tint: mix(255, .89), card: mix(255, .945), line: mix(255, .86), note: mix(255, .87), bar: mix(255, .66)});
+  BASE.line = INK.line;
+}
 
 // Dải tên trang ở hai dòng đầu.
 const band = (cols, title, note) => [
   {h: 34, cells: Array.from({length: cols}, (_, x) => box(x ? '' : title, {fill: INK.main, color: 'FFFFFF', bold: true, size: 17, indent: x ? 0 : 1}))},
-  {h: 22, cells: Array.from({length: cols}, (_, x) => box(x ? '' : note, {fill: INK.main, color: 'DDF3E8', size: 10, indent: x ? 0 : 1}))}];
+  {h: 22, cells: Array.from({length: cols}, (_, x) => box(x ? '' : note, {fill: INK.main, color: INK.note, size: 10, indent: x ? 0 : 1}))}];
 const gap = (h = 10) => ({h, cells: []});
 const partRow = text => ({h: 28, cells: [box(text, {bold: true, size: 13, color: INK.deep, indent: 1})]});
 // Tên cột số nằm bên phải, thẳng với số bên dưới. pad: chừa chỗ cho nút lọc của Excel.
@@ -30,19 +36,19 @@ function bodyRow(cells, widths, low = 21) {
 // ----- Cả app: mỗi phần một trang, đọc ngược lại được bằng Nhập từ Excel -----
 // note: dòng dưới tên trang. total: cột có tổng, tự đổi theo bộ lọc. look: kiểu riêng của từng ô.
 const APP_PAGES = {
-  'Khoản chi': {tab: '067A50', total: 3, note: s => s.expenses.length ? s.expenses.length + ' khoản, từ ' + vnDate(oldestFirst(s.expenses)[0].date) + ' đến ' + vnDate(oldestFirst(s.expenses).pop().date) : 'Chưa có khoản chi nào',
+  'Khoản chi': {total: 3, note: s => s.expenses.length ? s.expenses.length + ' khoản, từ ' + vnDate(oldestFirst(s.expenses)[0].date) + ' đến ' + vnDate(oldestFirst(s.expenses).pop().date) : 'Chưa có khoản chi nào',
     look: (r, x) => x === 3 ? {bold: true} : x > 3 ? {color: INK.mute} : {}},
   'Ngân sách': {tab: '2A78D6', note: s => 'Tính theo tháng: ' + fullMoney(s.categories.reduce((n, c) => n + (c.hidden ? 0 : budgetFor(c, 1)), 0)),
     look: (r, x) => { const g = GROUP_INK[GROUPS.indexOf(r[1])]; return r[4] === YES ? {color: INK.mute} : x === 1 && g ? {color: g[0], fill: g[1]} : x === 2 ? {bold: true} : {}; }},
   'Ngân sách trước đây': {tab: '2A78D6', note: () => 'Các mức đã đổi, vẫn dùng khi xem lại những tháng cũ', look: (r, x) => x === 3 ? {bold: true} : {}},
-  'Thu nhập thêm': {tab: '067A50', note: s => s.extras.length + ' khoản, chỉ cộng vào thu nhập của tháng đó', look: (r, x) => x === 2 ? {bold: true} : {}},
+  'Thu nhập thêm': {note: s => s.extras.length + ' khoản, chỉ cộng vào thu nhập của tháng đó', look: (r, x) => x === 2 ? {bold: true} : {}},
   'Chia tiền': {tab: 'DD5A17', note: s => { const d = openDebts(s); return 'Bạn bè còn thiếu ' + fullMoney(d.lent) + ' · Tôi còn nợ ' + fullMoney(d.owed); },
     first: (r, last) => !last || r[0] !== last[0], same: 7,
-    look: (r, x) => x === 9 ? (r[9] ? {color: INK.main} : {fill: INK.nearTint}) : x === 8 ? {bold: true} : {}},
+    look: (r, x) => x === 9 ? (r[9] ? {color: INK.good} : {fill: INK.nearTint}) : x === 8 ? {bold: true} : {}},
   'Nhắc nợ': {tab: 'D6336C', note: s => s.reminders.length + ' lịch nhắc'},
   'Lịch hẹn': {tab: '8E4EC6', note: s => s.events.length + ' lịch hẹn'},
   'Khoản cố định': {tab: '0B8286', note: s => s.fixed.length + ' khoản, mỗi tháng ' + fullMoney(monthlyFixed(s.fixed)), look: (r, x) => x === 1 ? {bold: true} : {}},
-  'Chuyến đi': {tab: '0B7FB3', note: s => s.trips.length + ' chuyến. Xem gọn hơn: mở chuyến đi trong app rồi bấm Google Sheets',
+  'Chuyến đi': {tab: '0B7FB3', note: s => s.trips.length + ' chuyến. Bảng gọn của từng chuyến: mở chuyến đi trong app, phần Chia sẻ, bấm Xuất Google Sheets',
     first: (r, last) => !last || r[0] !== last[0], same: 4,
     look: (r, x, first) => first ? {fill: INK.tint, bold: x < 5} : x === 4 ? {color: INK.main} : x === 6 ? {bold: true} : {}}
 };
@@ -62,16 +68,20 @@ function dataPage(name, s) {
     const first = page.first && page.first(r, list[i - 1]);
     return bodyRow(r.map((v, x) => box(v, {...BASE, wrap: typeof v === 'string', ...(page.same && !first && x < page.same ? {color: 'A3AFA9'} : {}), ...(first && i ? {top: INK.mute} : {}), ...(page.look ? page.look(r, x, first) : {}), indent: right.includes(x) ? 2 : 1, align: right.includes(x) ? 'right' : 'left'})), widths);
   });
-  return {name, tab: page.tab, widths, freeze: 4, filter: list.length ? 'A4:' + colName(cols - 1) + end : '', rows: [...band(cols, name, page.note(s)), {h: top.length ? 26 : 8, cells: Array.from(top, c => c || box(''))}, headRow(t.head, right, widths, 2), ...rows]};
+  return {name, tab: page.tab || INK.main, widths, freeze: 4, filter: list.length ? 'A4:' + colName(cols - 1) + end : '', rows: [...band(cols, name, page.note(s)), {h: top.length ? 26 : 8, cells: Array.from(top, c => c || box(''))}, headRow(t.head, right, widths, 2), ...rows]};
 }
 
 function appSheets(s) {
+  dip();
   // Khoản chi và Ngân sách luôn có; phần nào trống thì không cần trang riêng.
   const pages = Object.keys(TABLES).filter(n => n === 'Khoản chi' || n === 'Ngân sách' || TABLES[n].rows(s).length).map(n => dataPage(n, s));
   const month = addDays(0).slice(0, 7), label = m => m.slice(5) + '.' + m.slice(0, 4), groupOf = new Map(s.categories.map(c => [c.name, c.group])), widths = [27, 21, 21, 21, 21];
   const done = spentOnly(s.expenses), inMonth = done.filter(e => e.date.startsWith(month)), spent = sum(inMonth), budget = s.categories.reduce((n, c) => n + (c.hidden ? 0 : budgetFor(c, 1)), 0), debts = openDebts(s);
   const rows = [...band(5, 'Sổ chi tiêu', 'Số liệu lúc xuất file, ngày ' + vnDate(addDays(0))), gap(),
     ...cards([['Đã chi tháng ' + label(month), spent], ['Ngân sách tháng', budget], ['Ngân sách còn', budget - spent], ['Bạn bè còn thiếu', debts.lent], ['Tôi còn nợ', debts.owed]]), gap()];
+  // Thu nhập còn: đã trừ khoản cố định chưa trả và khoản ghi trước, giống ô cùng tên ở Tổng quan của app.
+  const income = incomeOf(month), unpaid = sum(unpaidFixeds()), soon = sum(comingOnly(ofMonth(month)));
+  if (income > 0) rows.push(...cards([['Thu nhập tháng ' + label(month), income], ['Cố định chưa trả', unpaid], ['Sắp chi, đã ghi trước', soon], ['Thu nhập còn', income - spent - unpaid - soon], ['Đã để dành', sum(inMonth.filter(e => groupOf.get(e.category) === GROUPS[2]))]]), gap());
   const bars = [], cell = (v, style = {}) => box(v, {...BASE, ...(typeof v === 'number' ? {num: MONEY, align: 'right'} : {}), ...style});
 
   const months = [...groupBy(done, e => e.date.slice(0, 7))].sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 12);
@@ -81,7 +91,7 @@ function appSheets(s) {
     months.forEach(([m, list]) => rows.push({h: 21, cells: [cell(label(m)), ...GROUPS.map(g => cell(sum(list.filter(e => (groupOf.get(e.category) || GROUPS[1]) === g)))), cell(sum(list), {bold: true})]}));
     rows.push(gap());
   }
-  const used = s.categories.map(c => ({c, spent: sum(inMonth.filter(e => e.category === c.name)), budget: budgetFor(c, 1)})).filter(x => x.spent || x.budget && !x.c.hidden).sort((a, b) => b.spent - a.spent);
+  const used = s.categories.map(c => ({c, spent: sum(inMonth.filter(e => e.category === c.name)), budget: c.hidden ? 0 : budgetFor(c, 1)})).filter(x => x.spent || x.budget && !x.c.hidden).sort((a, b) => b.spent - a.spent);
   if (used.length) {
     rows.push(partRow('Mục chi tháng ' + label(month)), headRow(['Mục chi', 'Nhóm', 'Đã chi (đ)', 'Ngân sách tháng (đ)', 'Còn lại (đ)'], [2, 3, 4]));
     bars.push('C' + (rows.length + 1) + ':C' + (rows.length + used.length));
@@ -97,6 +107,7 @@ function appSheets(s) {
 
 // ----- Một chuyến đi, để đưa lên Google Sheets cho cả nhóm xem và ghi ý kiến. me: tên hiện thay cho "Tôi" -----
 function tripSheets(t, me) {
+  dip();
   const s = tripSums(t), name = id => id && t.members.find(m => m.id === id).me ? me : nameIn(t, id), count = t.members.length;
   const person = p => name(p.m.id) + (p.m === s.keeper ? ' (thủ quỹ)' : ''), days = 'Từ ' + vnDate(t.start) + ' đến ' + vnDate(t.end), askNote = 'Mọi người ghi góp ý vào cột Ý kiến màu vàng';
   const cell = (v, style = {}, f = '') => box(v, {...BASE, wrap: typeof v === 'string', ...(typeof v === 'number' ? {num: MONEY, align: 'right'} : {}), ...style}, f), say = () => cell('', {fill: INK.ask, wrap: true});
@@ -105,27 +116,36 @@ function tripSheets(t, me) {
 
   // Mỗi bảng: hai dòng tên, một dòng cách, dòng tên cột, rồi số liệu từ dòng 5.
   const page = (title, note, tab, head, right, widths, body, last) => out.push({name: title, tab, widths, freeze: 4, rows: [...band(head.length, title, note), gap(8), headRow(head, right, widths), ...body.map(cells => bodyRow(cells, widths, 24)), total(last)]});
-  if (t.plan.length) page('Dự chi', t.title + ' · ' + askNote, 'DD5A17', ['Khoản dự chi', 'Mục chi', 'Người chi', 'Tính cho', 'Đơn giá (đ)', 'Thành tiền (đ)', 'Ý kiến'], [4, 5], [28, 20, 16, 12, 15, 17, 42],
-    t.plan.map((p, i) => [cell(p.title, {bold: true}), cell(p.category), cell(name(p.by)), cell(p.each ? EACH : ALL), cell(p.amount), cell(planned(t, p), {bold: true}, 'E' + (5 + i) + (p.each ? '*' + count : '')), say()]),
-    [['Tổng'], [''], [''], [''], [''], [s.plan, add(5, 5, t.plan.length)], ['']]);
+  // Khoản dự chi nào đã ghi chi thì kèm số thật, như trong app. Khoản chi không có trong dự chi gộp một dòng, để tổng khớp với trang Đã chi.
+  const real = p => sum(t.costs.filter(c => c.plan === p.id)), extra = s.spent - sum(t.plan.map(p => ({amount: real(p)}))), linked = extra < s.spent, items = t.plan.length + (linked && extra > 0 ? 1 : 0);
+  if (t.plan.length) page('Dự chi', t.title + ' · ' + askNote, 'DD5A17', ['Khoản dự chi', 'Mục chi', 'Người chi', 'Tính cho', 'Đơn giá (đ)', 'Thành tiền (đ)', ...(linked ? ['Đã chi (đ)'] : []), 'Ý kiến'], linked ? [4, 5, 6] : [4, 5], [28, 20, 16, 12, 15, 17, ...(linked ? [17] : []), 42],
+    [...t.plan.map((p, i) => [cell(p.title, {bold: true}), cell(p.category), cell(name(p.by)), cell(p.each ? EACH : ALL), cell(p.amount), cell(planned(t, p), {bold: true}, 'E' + (5 + i) + (p.each ? '*' + count : '')), ...(linked ? [cell(real(p) || '')] : []), say()]),
+      ...(items > t.plan.length ? [[cell('Ngoài dự chi', {color: INK.mute}), ...['', '', '', '', ''].map(v => cell(v)), cell(extra), say()]] : [])],
+    [['Tổng'], [''], [''], [''], [''], [s.plan, add(5, 5, items)], ...(linked ? [[s.spent, add(6, 5, items)]] : []), ['']]);
   if (t.costs.length) {
     page('Đã chi', t.title + ' · ' + askNote, '2A78D6', ['Ngày chi', 'Khoản chi', 'Mục chi', 'Số tiền (đ)', 'Người chi', 'Chia cho', 'Ý kiến'], [3], [13, 28, 20, 17, 16, 28, 42],
       oldestFirst(t.costs).map(c => [cell(dated(c.date), {align: 'left'}), cell(c.title, {bold: true}), cell(c.category), cell(c.amount, {bold: true}), cell(name(c.by)), cell(c.who.length ? c.who.map(name).join(', ') : ALL), say()]),
       [['Tổng'], [''], [''], [s.spent, add(3, 5, t.costs.length)], [''], [''], ['']]);
-    const give = sum(s.people.map(p => ({amount: Math.max(0, p.due)}))), back = sum(s.people.map(p => ({amount: Math.max(0, -p.due)})));
-    page(t.closed ? 'Chia tiền' : 'Chia tiền (tạm tính)', t.title + ' · Đưa thêm và nhận lại đều qua thủ quỹ ' + name(s.keeper.id), '8E4EC6', ['Thành viên', 'Phần chịu (đ)', 'Đã đóng và ứng (đ)', 'Đưa thêm (đ)', 'Nhận lại (đ)', 'Ý kiến'], [1, 2, 3, 4], [27, 17, 22, 17, 17, 42],
-      s.people.map(p => [cell(person(p), {bold: true}), cell(p.share), cell(p.paid + p.own), cell(p.due > 0 ? p.due : '', p.due > 0 ? {bold: true, color: INK.near, fill: INK.nearTint} : {}), cell(p.due < 0 ? -p.due : '', p.due < 0 ? {bold: true, color: INK.main, fill: INK.tint} : {}), say()]),
-      [['Tổng'], [sum(s.people.map(p => ({amount: p.share}))), add(1, 5, count)], [sum(s.people.map(p => ({amount: p.paid + p.own}))), add(2, 5, count)], [give, add(3, 5, count)], [back, add(4, 5, count)], ['']]);
+    // Mỗi cột: tên, độ rộng, số của từng người, kiểu ô. Tiền đưa nhau sau khi chốt chỉ có cột riêng khi đã có người đưa.
+    const cols = [['Phần chịu (đ)', 17, p => p.share], ['Đã đóng và ứng (đ)', 22, p => p.paid + p.own], s.people.some(p => p.got) && ['Đã trả sau khi chốt (đ)', 26, p => p.got], ['Đưa thêm (đ)', 17, p => Math.max(0, p.left), {bold: true, color: INK.near, fill: INK.nearTint}], ['Nhận lại (đ)', 17, p => Math.max(0, -p.left), {bold: true, color: INK.good, fill: INK.goodTint}]].filter(Boolean);
+    page(t.closed ? 'Chia tiền' : 'Chia tiền (tạm tính)', t.title + ' · Đưa thêm và nhận lại đều qua thủ quỹ ' + name(s.keeper.id), '8E4EC6', ['Thành viên', ...cols.map(c => c[0]), 'Ý kiến'], cols.map((c, x) => x + 1), [27, ...cols.map(c => c[1]), 42],
+      s.people.map(p => [cell(person(p), {bold: true}), ...cols.map(([, , of, look], x) => cell(of(p) || (x < 2 ? 0 : ''), of(p) && look || {})), say()]),
+      [['Tổng'], ...cols.map(([, , of], x) => [s.people.reduce((n, p) => n + of(p), 0), add(x + 1, 5, count)]), ['']]);
   }
 
   // Trang đầu. Các số chính lấy từ những trang sau, nên sửa số ở đó thì trang này đổi theo.
-  const rows = [...band(5, t.title, days + ' · ' + count + ' người · Thủ quỹ: ' + name(s.keeper.id)), gap()], merges = [];
+  const rows = [...band(5, t.title, days + ' · ' + count + ' người · Thủ quỹ: ' + name(s.keeper.id) + (t.closed ? ' · Đã chốt' : '')), gap()], merges = [];
   if (t.note) { rows.push(bodyRow([box(t.note, {wrap: true, indent: 1})], [104])); merges.push('A' + rows.length + ':E' + rows.length); rows.push(gap()); }
-  const at = rows.length + 2, from = at + 4, end = from + count, plan = "'Dự chi'!F" + (5 + t.plan.length), spent = "'Đã chi'!D" + (5 + t.costs.length);
-  rows.push(...cards([['Dự chi', s.plan, t.plan.length ? plan : ''], ['Mỗi người khoảng', s.perHead, t.plan.length ? 'ROUNDUP(A' + at + '/' + count + ',-3)' : ''], ['Đã chi', s.spent, t.costs.length ? spent : ''], ['Quỹ còn', s.fund, 'C' + end + '+D' + end + '-C' + at], ['Còn phải đóng', s.wait, 'E' + end, s.wait ? INK.near : INK.main]]), gap(),
-    partRow('Đóng quỹ'), headRow(['Thành viên', 'Dự thu (đ)', 'Đã đóng quỹ (đ)', 'Đã ứng trả (đ)', 'Còn phải đóng (đ)'], [1, 2, 3, 4]),
-    ...s.people.map((p, i) => ({h: 24, cells: [cell(person(p), {bold: true}), cell(p.expect), cell(p.paid), cell(p.own), cell(p.wait, {bold: true, ...(p.wait ? {color: INK.near, fill: INK.nearTint} : {color: INK.main}), num: p.expect ? '#,##0;-#,##0;"Đủ"' : MONEY}, 'MAX(0,B' + (from + i) + '-C' + (from + i) + '-D' + (from + i) + ')')]})),
-    total([['Tổng'], [s.expect, add(1, from, count)], [s.paid, add(2, from, count)], [sum(t.costs.filter(c => c.by)), add(3, from, count)], [s.wait, add(4, from, count)]]), gap());
+  const at = rows.length + 2, from = at + 4, end = from + count, plan = "'Dự chi'!F" + (5 + items), spent = "'Đã chi'!D" + (5 + t.costs.length);
+  // Ô và cột nào không có gì để nói thì bỏ, như trong app: chuyến không có dự chi, không thu quỹ, hoặc đã chốt nên không thu nữa.
+  const fund = s.expect > 0 && !t.closed, cols = [fund && ['Dự thu (đ)', 'expect'], (fund || s.paid !== 0) && ['Đã đóng quỹ (đ)', 'paid'], (s.people.some(p => p.own) || !fund && !s.paid) && ['Đã ứng trả (đ)', 'own'], fund && ['Còn phải đóng (đ)', 'wait']].filter(Boolean);
+  const col = key => { const x = cols.findIndex(c => c[1] === key); return x < 0 ? '' : colName(x + 1); }, both = row => ['paid', 'own'].map(col).filter(Boolean).map(c => c + row);
+  const top = [s.plan > 0 && ['Dự chi', s.plan, plan], s.plan > 0 && ['Mỗi người khoảng', s.perHead, 'ROUNDUP(A' + at + '/' + count + ',-3)'], ['Đã chi', s.spent, t.costs.length ? spent : ''],
+    (fund || s.paid !== 0 || s.fund !== 0) && ['Quỹ còn', s.fund, both(end).join('+') + '-' + (s.plan > 0 ? 'C' : 'A') + at], fund && ['Còn phải đóng', s.wait, col('wait') + end, s.wait ? INK.near : INK.good]].filter(Boolean);
+  const looks = {expect: () => ({num: '#,##0;-#,##0;"Không phải đóng"'}), wait: p => ({bold: true, ...(p.wait ? {color: INK.near, fill: INK.nearTint} : {color: INK.good}), num: '#,##0;-#,##0;"Đủ"'})};
+  rows.push(...cards(top), gap(), partRow(fund ? 'Đóng quỹ' : 'Đã góp'), headRow(['Thành viên', ...cols.map(c => c[0])], cols.map((c, x) => x + 1)),
+    ...s.people.map((p, i) => ({h: 24, cells: [cell(person(p), {bold: true}), ...cols.map(([, key]) => cell(p[key], looks[key] ? looks[key](p) : {}, key === 'wait' ? 'MAX(0,' + [col('expect') + (from + i), ...both(from + i)].join('-') + ')' : ''))]})),
+    total([['Tổng'], ...cols.map(([, key], x) => [s.people.reduce((n, p) => n + p[key], 0), add(x + 1, from, count)])]), gap());
   if (out.length) rows.push(partRow('Xem chi tiết và góp ý'), ...out.map(p => ({h: 22, link: p.name, cells: [cell(p.name, {color: INK.main, under: true}), ...[p.name.startsWith('Chia') ? 'Ai đưa thêm, ai nhận lại. App tính lúc xuất file' : 'Ghi góp ý vào cột màu vàng', '', '', ''].map(v => cell(v, {color: INK.mute, wrap: false}))]})), gap(6));
   rows.push({h: 20, cells: [box('Cập nhật ngày ' + vnDate(addDays(0)), {size: 10, color: INK.mute, indent: 1})]});
   return [{name: 'Tổng quan', tab: INK.main, widths: [27, 20, 20, 20, 20], rows, merges}, ...out];
@@ -161,7 +181,7 @@ function writeXlsx(sheets) {
     + each(t.widths, (w, x) => '<col min="' + (x + 1) + '" max="' + (x + 1) + '" width="' + w + '" customWidth="1"/>', 'cols')
     + '<sheetData>' + t.rows.map((r, y) => '<row r="' + (y + 1) + '" ht="' + r.h + '" customHeight="1">' + r.cells.map((c, x) => cell(c, x, y + 1)).join('') + '</row>').join('') + '</sheetData>'
     + (t.filter ? '<autoFilter ref="' + t.filter + '"/>' : '') + each(t.merges, m => '<mergeCell ref="' + m + '"/>', 'mergeCells')
-    + each(t.bars, (range, n) => '<conditionalFormatting sqref="' + range + '"><cfRule type="dataBar" priority="' + (n + 1) + '"><dataBar><cfvo type="num" val="0"/><cfvo type="max"/><color rgb="FFA9DCC3"/></dataBar></cfRule></conditionalFormatting>')
+    + each(t.bars, (range, n) => '<conditionalFormatting sqref="' + range + '"><cfRule type="dataBar" priority="' + (n + 1) + '"><dataBar minLength="0"><cfvo type="num" val="0"/><cfvo type="max"/><color rgb="FF' + INK.bar + '"/></dataBar></cfRule></conditionalFormatting>')
     + each(t.rows.map((r, y) => r.link ? '<hyperlink ref="A' + (y + 1) + '" location="' + safe("'" + r.link + "'!A1") + '" display="' + safe(r.link) + '"/>' : '').filter(Boolean), x => x, 'hyperlinks')
     + '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (t.widths.length > 5 ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/></worksheet>';
   const body = sheets.map(sheet), type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';

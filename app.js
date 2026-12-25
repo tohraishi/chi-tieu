@@ -57,10 +57,14 @@ const shortDate = d => d.slice(8, 10) + '.' + d.slice(5, 7);
 // Nút con mắt: ẩn, hiện số tiền ở mọi nơi cho tới lần mở app sau.
 const EYE = 'M2.500 12s3.500-6.500 9.500-6.500S21.500 12 21.500 12s-3.500 6.500-9.500 6.500S2.500 12 2.500 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
 const eye = () => h('button', {type: 'button', className: 'eye', ariaLabel: veiled ? 'Hiện số tiền' : 'Ẩn số tiền', onclick: () => veil(!veiled)}, svg(veiled ? EYE + 'M4 4l16 16' : EYE));
+// Hộp thoại đang mở có số tiền thì có hàm again để vẽ lại tại chỗ.
 function veil(on) {
   veiled = on; reload();
-  const d = [...document.querySelectorAll('dialog[open]')].pop();
-  if (d && d.again) { d.close(); d.again(); }
+  document.querySelectorAll('dialog[open]').forEach(d => {
+    if (!d.again) return;
+    const box = [d, ...d.querySelectorAll('.body')].find(e => e.scrollTop) || d, top = box.scrollTop;
+    d.again(); box.scrollTop = top;
+  });
 }
 // Gõ tới giới hạn thì nói rõ, để không tưởng bàn phím bị lỗi.
 document.addEventListener('input', e => { const t = e.target; if (t.matches('input[maxlength]:not([inputmode=decimal])') && t.maxLength > 12 && t.value.length === t.maxLength) toast('Tối đa ' + t.maxLength + ' ký tự.'); });
@@ -82,19 +86,42 @@ function toast(msg, undo) {
   const [, head, rest] = msg.match(/^(.{4,40}?\.) (.+)$/) || [];
   t.querySelector('span').replaceChildren(...(head ? [h('b', {}, head), ' ', h('small', {}, rest)] : [amounts(msg)]));
   t.classList.toggle('good', !!undo || msg.startsWith('Đã ')); t.classList.toggle('undo', !!undo);
-  b.hidden = !undo; b.onclick = undo || null;
-  // Hộp thoại đang mở thì đặt vào trong, nếu không sẽ không bấm được Hoàn tác.
-  ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(t);
-  if (t.showPopover) t.showPopover();
-  t.classList.add('on'); timer = setTimeout(close, undo ? 8000 : Math.max(3500, msg.length * 75));
+  b.hidden = !undo; b.onclick = () => { close(); try { undo(); } catch (e) { toast(e.message); } };
+  dock(t); t.classList.add('on'); timer = setTimeout(close, undo ? 8000 : Math.max(3500, msg.length * 75));
+}
+// Đặt vào hộp thoại trên cùng thì mới bấm được. Hộp thoại đó đóng lại thì dời ra ngoài, để không mất nút Hoàn tác.
+function dock(e) {
+  const host = topDialog() || document.body;
+  host.append(e); if (e.showPopover) e.showPopover();
+  if (host !== document.body) host.addEventListener('close', () => { if (e.parentNode === host && e.classList.contains('on')) dock(e); }, {once: true});
 }
 
 veiled = theme.veil === true;
 // Vừa xử lý xong khoản chờ ghi cuối cùng: thông báo hiện ngay sau đó nói thêm một câu.
 let allRecorded = false;
-function reload() { drawEyes(); S = call('state'); notify = call('notifyStatus'); loadNotices();
+function reload() { redraws++; drawEyes(); S = call('state'); notify = call('notifyStatus'); loadNotices();
   if (lastWaiting && !waitingCount()) { allRecorded = true; setTimeout(() => { allRecorded = false; }); }
   render(); drawInbox(); if ($('plans').open) drawPlans(); if ($('fixeds').open) drawFixeds(); if ($('extras').open) drawExtras(); }
+// ----- Chạm đúp -----
+// Cú chạm đầu có thể làm danh sách dồn lên, hoặc mở hay đóng một màn hình. Cú chạm theo ngay sau đó trúng một nút khác nên phải bỏ qua.
+// Bấm nhanh nhiều lần vào cùng một nút, như +10k hay mũi tên đổi tháng, thì vẫn tính đủ.
+let redraws = 0, lastTap;
+const tapped = e => e && (e.closest('button,a,label,summary') || e), tapName = e => e.ariaLabel || e.textContent;
+document.addEventListener('click', e => {
+  // Bấm bằng bàn phím, bằng trình đọc màn hình hoặc do app tự bấm thì không có tọa độ.
+  if (!e.isTrusted || !e.clientX && !e.clientY) return;
+  const was = lastTap, now = e.timeStamp, pause = was ? now - was.seen : Infinity;
+  if (pause < 15) return; // chạm vào chữ cạnh ô chọn thì trình duyệt tự bấm tiếp ô đó
+  // Chạm dồn dập thì chỉ bỏ qua trong một giây, để nút không như bị đơ.
+  if (pause < 400 && now - was.at < 1000 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 30) {
+    const here = tapped(document.elementFromPoint(was.x, was.y));
+    if (redraws !== was.redraws || here !== was.on && !(here && here.closest('.period') && tapName(here) === was.name)) {
+      was.seen = now; e.preventDefault(); e.stopImmediatePropagation(); return;
+    }
+  }
+  const on = tapped(e.target);
+  lastTap = {at: now, seen: now, x: e.clientX, y: e.clientY, on, name: tapName(on), redraws};
+}, true);
 // App mở qua đêm: sang ngày mới thì vẽ lại. Đang xem tháng, năm hiện tại thì chuyển theo, đang xem kỳ cũ thì giữ nguyên.
 function newDay() {
   const today = isoDate(new Date()), was = day;
@@ -139,7 +166,7 @@ function period(label, move, name) {
     h('button', {ariaLabel: name + ' sau', onclick: () => move(1)}, arrow(1)));
 }
 const monthNav = () => period(monthName(month), d => {
-  const [y, m] = month.split('-').map(Number); month = isoDate(new Date(y, m - 1 + d, 1)).slice(0, 7); render();
+  const [y, m] = month.split('-').map(Number); month = isoDate(new Date(y, m - 1 + d, 1)).slice(0, 7); movedTo = ''; render();
 }, 'Tháng');
 const ofMonth = m => S.expenses.filter(e => e.date.startsWith(m));
 // Khoản ghi ngày sau hôm nay là sắp chi: vẫn nằm trong sổ, tới ngày mới tính vào Đã chi.
@@ -163,7 +190,7 @@ function choiceRow(label, options, value, changed, mark, dots = {}) {
   return button;
 }
 function backup() {
-  try { call('exportBackup', {name: 'chi-tieu-sao-luu-' + isoDate(new Date()) + '.zip'}); } catch (e) { toast(e.message); }
+  try { call('exportBackup', {name: 'chi-tieu-sao-luu-' + vnDate(addDays(0)) + '.zip'}); } catch (e) { toast(e.message); }
 }
 // Dòng Sao lưu tự nhắc khi đã hơn 30 ngày chưa sao lưu; chưa sao lưu lần nào thì tính từ khoản chi cũ nhất.
 function backupRow() {
@@ -179,19 +206,21 @@ function exportRow() {
 }
 function exportData(part) {
   const t = TABLES[part], name = t ? part : '';
-  const file = 'chi-tieu-' + (name ? plain(name).replace(/ /g, '-') + '-' : '') + isoDate(new Date());
+  const file = 'chi-tieu-' + (name ? plain(name).replace(/ /g, '-') + '-' : '') + vnDate(addDays(0));
   if (t && !t.rows(S).length) return toast('Phần ' + name + ' chưa có gì để xuất.');
   try {
     call('saveFile', t ? {name: file + '.csv', mime: 'text/csv', content: tableCsv(t, S)}
       : {name: file + '.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: true, content: base64(writeXlsx(appSheets(S)))});
   } catch (e) { toast(e.message); }
 }
-// Hoàn tác lần khôi phục gần nhất: chỉ hiện khi còn bản giữ lại.
+// Hoàn tác lần khôi phục hoặc nhập Excel gần nhất: chỉ hiện khi còn bản giữ lại.
 function undoRow() {
-  const kept = call('restorePoint');
-  return kept && row('Hoàn tác khôi phục', 'Về dữ liệu trước lần khôi phục ' + kept.at.split('-').reverse().join('.'), null, () =>
-    ask('Hoàn tác khôi phục', 'Lấy lại', [h('p', {}, 'App sẽ trở về dữ liệu ngay trước lần khôi phục, gồm ' + kept.expenses + ' khoản chi.'), h('p', {}, 'Những gì bạn ghi sau lần khôi phục đó sẽ mất.')], undoRestore));
+  const kept = call('restorePoint'), [title, when] = kept && kept.kind === 'import' ? ['Hoàn tác nhập Excel', 'lần nhập Excel'] : ['Hoàn tác khôi phục', 'lần khôi phục'];
+  return kept && row(title, 'Về dữ liệu trước ' + when + ' ' + kept.at.split('-').reverse().join('.'), null, () =>
+    ask(title, 'Lấy lại', [h('p', {}, 'App sẽ trở về dữ liệu ngay trước ' + when + ', gồm ' + kept.expenses + ' khoản chi.'), h('p', {}, 'Những gì bạn ghi sau ' + when + ' đó sẽ mất.')], undoRestore));
 }
+// Thông báo có nút Hoàn tác, dùng ngay sau khi khôi phục hoặc nhập Excel.
+const undoable = text => { setTimeout(() => toast(text, () => { try { const done = undoRestore(); reload(); toast(done); } catch (e) { toast(e.message); } })); return ''; };
 function undoRestore() {
   const n = call('undoRestore'); query = ''; resetFilter(); resetSift(); showTheme(call('theme'));
   return 'Đã hoàn tác. Sổ có lại ' + n + ' khoản chi.';
@@ -218,7 +247,7 @@ const SIGNS = {
   cap: 'M5 4h14M12 20V8M7.500 12.500L12 8l4.500 4.500',
   theme: 'M20 14.500A8 8 0 019.500 4a8 8 0 1010.500 10.500z', size: 'M4 18l5-12 5 12M5.700 14h6.600M15 18l2.500-6 2.500 6M15.800 16h3.400',
   card: 'M3.500 6.500h17v11h-17zM3.500 10.500h17M7 14.500h4',
-  lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017 0v3', veil: EYE, read: 'M6 16V11a6 6 0 0112 0v5l1.500 2h-15zM10 20.500h4',
+  lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017 0v3', veil: EYE, photo: 'M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9.500h8M8 12.500h8M8 15.500h5', read: 'M6 16V11a6 6 0 0112 0v5l1.500 2h-15zM10 20.500h4',
   into: 'M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14', out: 'M12 15V4M7.500 8.500L12 4l4.500 4.500M5 19.500h14', save: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5',
   undo: 'M4 9h10a5.500 5.500 0 010 11H8M8 4.500L3.500 9 8 13.500',
   help: 'M12 4a8 8 0 100 16 8 8 0 000-16zM9.700 9.700a2.300 2.300 0 113.300 2.100c-.7.4-1 .8-1 1.700M12 16.300h.01',
@@ -226,12 +255,23 @@ const SIGNS = {
   back: 'M5 8a8 8 0 11-.900 5M4.500 4v4.500H9'};
 const sign = id => h('span', {className: 'ico sign', ariaHidden: 'true'}, svg(SIGNS[id]));
 const signed = (id, line) => { if (line) line.prepend(sign(id)); return line; };
+// Màu chủ đạo và hình nền chọn chung một chỗ; bấm là đổi ngay để xem thử.
+const tintKey = () => TINTS[theme.tint] ? theme.tint : '', artKey = () => Object.hasOwn(ARTS, theme.art || '') ? theme.art : '';
+const looksRow = () => { const line = row('Màu và hình nền', TINTS[tintKey()][0] + ' · ' + (artKey() ? ARTS[artKey()][0] : 'Không có hình nền'), null, openLooks); line.prepend(h('span', {className: 'ico own', ariaHidden: 'true'}, svg('M12 4a8 8 0 100 16c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 1.900-2.800H17a3 3 0 003-3c0-4.500-3.600-8-8-8zM8 11h.01M11 8h.01M15 9h.01'))); return line; };
+function openLooks() {
+  const set = a => { showTheme(call('setTheme', a)); draw(); render(); };
+  const tile = (name, on, click, sample) => h('button', {type: 'button', ariaPressed: String(on), onclick: click}, sample, h('span', {}, name));
+  const draw = () => {
+    $('lTints').replaceChildren(...Object.entries(TINTS).map(([k, [name, color]]) => { const dot = h('i', {className: 'swatch', ariaHidden: 'true'}, tintKey() === k && svg('M5 12.500l4.500 4.500L19 7.500')); dot.style.background = color; return tile(name, tintKey() === k, () => set({tint: k}), dot); }));
+    $('lArts').replaceChildren(...['', ...Object.keys(ARTS)].map(k => { const page = h('i', {className: 'sheetlet', ariaHidden: 'true'}); page.innerHTML = (k ? artSvg(k, true) : '') + '<b></b><b></b><b></b>'; return tile(k ? ARTS[k][0] : 'Không có', artKey() === k, () => set({art: k}), page); }));
+  };
+  draw(); $('looks').showModal();
+}
 function settings() {
   const part = (title, ...lines) => [h('h3', {}, title), h('div', {className: 'panel'}, ...lines)];
   return [h('div', {className: 'period title'}, h('h1', {}, 'Cài đặt')),
     ...part('Hiển thị',
-      choiceRow('Màu chủ đạo', Object.values(TINTS).map(t => t[0]), TINTS[TINTS[theme.tint] ? theme.tint : ''][0], v => showTheme(call('setTheme', {tint: Object.keys(TINTS).find(k => TINTS[k][0] === v)})),
-        h('span', {className: 'ico own', ariaHidden: 'true'}, svg('M12 4a8 8 0 100 16c1.500 0 2-1 1.500-2.200-.6-1.500.3-2.800 1.900-2.800H17a3 3 0 003-3c0-4.500-3.600-8-8-8zM8 11h.01M11 8h.01M15 9h.01')), Object.fromEntries(Object.values(TINTS).map(t => [t[0], t[1]]))),
+      looksRow(),
       choiceRow('Giao diện', Object.keys(THEMES), Object.keys(THEMES).find(k => THEMES[k] === theme.mode), v => showTheme(call('setTheme', {mode: THEMES[v]})), sign('theme')),
       choiceRow('Cỡ chữ', ['Vừa', 'Lớn'], theme.large ? 'Lớn' : 'Vừa', v => showTheme(call('setTheme', {large: v === 'Lớn'})), sign('size')),
       choiceRow('Số tiền tối đa', Object.keys(CAPS), capName(), v => { showTheme(call('setTheme', {cap: CAPS[v][0]})); toast('Mỗi ô nhập được tới ' + fullMoney(inputCap()) + '.'); }, sign('cap'))),
@@ -244,7 +284,7 @@ function settings() {
       signed('save', backupRow()),
       signed('back', row('Khôi phục', 'Lấy lại dữ liệu từ file sao lưu', null, () => call('pickBackup'))), signed('undo', undoRow()),
       signed('bin', row('Vừa xóa', 'Lấy lại những gì xóa trong 7 ngày qua', null, openTrash)),
-      signed('into', row('Nhập từ Excel', '', null, pickExcel)), signed('out', exportRow()),
+      signed('photo', scanRow()), signed('into', row('Nhập từ Excel', '', null, pickExcel)), signed('out', exportRow()),
       signed('help', row('Hướng dẫn sử dụng', 'Cách dùng từng phần của app', null, openHelp))),
     h('p', {className: 'lead foot'}, 'Dữ liệu chỉ nằm trong điện thoại này. Gỡ app là mất dữ liệu.')];
 }
@@ -266,9 +306,11 @@ function submit(id, fn) {
   const d = $(id), err = d.querySelector('.err');
   d.querySelector('form').onsubmit = e => {
     e.preventDefault();
+    // Ảnh vừa chọn chưa xử lý xong: lưu ngay thì mất ảnh, nên chờ rồi app tự lưu.
+    if (d.saveNext = d.contains(photoBox) && photosComing()) { err.textContent = 'Đang xử lý ảnh, xong app tự lưu.'; return; }
     try { err.textContent = ''; const msg = fn(); d.close(); reload(); if (msg) toast(msg); } catch (x) { err.textContent = x.message; }
   };
-  err.textContent = ''; d.oninput = () => { err.textContent = ''; };
+  err.textContent = ''; d.saveNext = false; d.oninput = () => { err.textContent = ''; d.saveNext = false; };
   if (!d.open) d.showModal();
   d.opened = GUARDED.includes(id) ? formState(d) : '';
 }
@@ -374,10 +416,11 @@ function methodField(button, value = METHODS[1]) {
 }
 const lastMethod = () => { const e = S.expenses.reduce((a, x) => !a || x.id > a.id ? x : a, null); return e ? e.method : METHODS[1]; };
 // Khoản mới lấy ngày theo những gì đang xem; nơi không xem theo ngày hay tháng thì lấy hôm nay.
+// Tháng đang xem do app tự chuyển tới sau lần lưu trước thì không tính, để khoản của hôm nay không bị ghi vào tháng cũ.
 function defaultDate() {
   const today = isoDate(new Date()), byMonth = tab === 'ledger' && F.mode === 'month';
   if (tab === 'ledger' && F.mode === 'day') return F.day;
-  return byMonth && month !== today.slice(0, 7) ? month + '-01' : today;
+  return byMonth && month !== today.slice(0, 7) && month !== movedTo ? month + '-01' : today;
 }
 
 // Câu cảnh báo khi mục chi đã dùng từ 80% ngân sách của tháng, quý hoặc năm đó; chưa tới thì là ''. Nhóm để dành chỉ báo khi vượt.
@@ -397,7 +440,7 @@ function openEntry(e, draft) {
   const cur = e || draft && {...draft, note: draft.note || '', kind: draft.fixed ? KINDS[1] : KINDS[0]} || {category: '', description: '', note: '', date: defaultDate(), method: lastMethod(), kind: 'Phát sinh'};
   usePhotos('ePhotos', e);
   let cat = cur.category, touched = !!e || !!(draft && draft.category);
-  $('entryTitle').textContent = e ? 'Sửa khoản chi' : 'Ghi khoản chi';
+  $('entryTitle').textContent = e ? 'Sửa khoản chi' : 'Ghi khoản chi'; $('eScan').hidden = !!cur.amount;
   $('eDesc').value = cur.description; dateField($('eDate'), cur.date); $('eNote').value = cur.note;
   methodField($('eMethod'), cur.method || undefined);
   const cats = pickableCategories(cat);
@@ -418,7 +461,8 @@ function openEntry(e, draft) {
   const shared = new Set(S.bills.map(b => b.expenseId)), past = e ? [] : S.expenses.filter(x => !shared.has(x.id) && cats.includes(x.category));
   const drawPast = list => $('ePast').replaceChildren(...list.map(x => h('button', {type: 'button', onclick: () => repeat(x)}, icon(x.category), h('span', {}, x.description), h('b', {className: 'n'}, money(grossOf(x))))));
   const repeat = x => {
-    $('eDesc').value = x.description; amountInput = amountField('eAmount', grossOf(x), unitFor([grossOf(x)]));
+    $('eDesc').value = x.description;
+    if (!(amountInput.read() > 0)) amountInput = amountField('eAmount', grossOf(x), unitFor([grossOf(x)])); // đã gõ số tiền rồi thì giữ số đó
     cat = x.category; showCat(cat); touched = true; methodField($('eMethod'), x.method || undefined);
     kind = x.kind; setMonthly(inFixed(x.description, x.category)); if (monthly.checked) $('eMore').open = true;
     drawPast([]); twinHint(); document.activeElement.blur();
@@ -475,9 +519,9 @@ function openEntry(e, draft) {
     }
     if (draft && draft.event) call('eventDone', {...draft.event, spent: made});
     if (draft && draft.fixed) call('fixedDone', {...draft.fixed, spent: made});
-    if (draft && draft.id) call('noticesDone', {ids: [draft.id], done: true});
-    if (tab === 'ledger') showDate($('eDate').value);
-    const done = (e ? back !== refund ? 'Đã lưu số tiền hoàn. Còn tính vào sổ ' + money(amount) + '.' : 'Đã lưu thay đổi.' : 'Đã ghi ' + plainMoney(amount) + '.') + (repeats ? ' Đã thêm vào Khoản cố định.' : '') + (same ? ' Ngày này có hai khoản giống nhau.' : '') + overWarning(cat, $('eDate').value);
+    if (draft && draft.id) { if (draft.raw) scanned.learn([[draft.raw, cat, title]]); doneNotices([draft.id], true); }
+    if (tab === 'ledger') showDate(date, !e && {date, amount, category: cat, description: title, note: $('eNote').value});
+    const done = (e ? back !== refund ? 'Đã lưu số tiền hoàn. Còn tính vào sổ ' + money(amount) + '.' : 'Đã lưu thay đổi.' : 'Đã ghi ' + plainMoney(amount) + (date < addDays(0) ? ' vào ngày ' + dayText(date) : '') + '.') + (repeats ? ' Đã thêm vào Khoản cố định.' : '') + (same ? ' Ngày này có hai khoản giống nhau.' : '') + overWarning(cat, $('eDate').value);
     if (!same || draft || repeats) return done;
     setTimeout(() => toast(done, () => { call('deleteExpense', {id: made, drop: true}); reload(); toast('Đã bỏ khoản vừa ghi.'); }));
   });
@@ -488,8 +532,10 @@ function openEntry(e, draft) {
 for (const more of [$('eMore'), $('bMore')]) more.querySelector('summary').onclick = () => requestAnimationFrame(() => { if (more.open) more.scrollIntoView({block: 'nearest'}); });
 
 // ----- Ảnh hóa đơn -----
-let photos = [], photoBox;
-function usePhotos(box, owner) { photoBox = $(box); photos = owner ? [...owner.photos] : []; drawPhotos(); }
+// photoForm: số của form đang mở, mỗi lần mở một số khác và không trùng giữa các lần chạy app. photoJobs: số của các form có ảnh đang được xử lý.
+let photos = [], photoBox = null, photoForm = 0;
+const photoJobs = [], startedAt = Date.now(), photosComing = () => photoJobs.includes(photoForm);
+function usePhotos(box, owner) { photoBox = $(box); photoForm = Math.max(Date.now(), photoForm + 1); photos = owner ? [...owner.photos] : []; drawPhotos(); }
 // Bản web cho iPhone và bản demo có Photos riêng, vì ảnh không nằm trong máy theo kiểu Android.
 // small: ảnh cho ô nhỏ, nhẹ hơn ảnh xem toàn màn hình.
 function showPhoto(img, name, small = false) {
@@ -497,7 +543,7 @@ function showPhoto(img, name, small = false) {
   return img;
 }
 function drawPhotos() {
-  photoBox.replaceChildren(...photoButtons(photos, true));
+  photoBox.replaceChildren(...photoButtons(photos, true), ...(photosComing() ? [h('span', {className: 'busy'}, 'Đang xử lý ảnh')] : []));
 }
 const photoButtons = (names, canRemove) => names.map((n, i) => h('button', {type: 'button', ariaLabel: 'Xem ảnh ' + (i + 1), onclick: () => openViewer(n, canRemove)}, showPhoto(h('img', {alt: ''}), n, true)));
 function openViewer(name, canRemove) {
@@ -507,12 +553,22 @@ function openViewer(name, canRemove) {
   $('vDelete').onclick = () => { photos = photos.filter(p => p !== name); drawPhotos(); $('viewer').close(); };
   $('viewer').showModal();
 }
-window.onPhotos = (names, failed) => {
-  if (photoBox && photoBox.closest('dialog').open) { photos.push(...names); drawPhotos(); photoBox.scrollIntoView({block: 'nearest'}); }
+// Phần gốc gọi khi bắt đầu xử lý ảnh và khi xong. form: số của form đã xin ảnh; form đó đóng rồi thì bỏ, không gắn sang khoản khác.
+window.onPhotosStart = form => { photoJobs.push(form); if (form === photoForm) { drawPhotos(); photoBox.scrollIntoView({block: 'nearest'}); } };
+// Trả về false nếu trang vừa mở lại nên không còn form đó, để phần gốc giữ ảnh chụp trong thư viện.
+window.onPhotos = (names, failed, form) => {
+  if (photoJobs.includes(form)) photoJobs.splice(photoJobs.indexOf(form), 1);
+  const d = form === photoForm && photoBox.closest('dialog'), known = form >= startedAt;
+  if (d && d.open) {
+    photos.push(...names); drawPhotos(); photoBox.scrollIntoView({block: 'nearest'}); d.querySelector('.err').textContent = '';
+    if (d.saveNext && !failed && !photosComing()) d.querySelector('form').requestSubmit();
+  }
   if (failed) toast('Có ' + failed + ' ảnh không đọc được.');
+  else if (!known) toast('Máy đã đóng app trong lúc chọn ảnh, nên ảnh chưa được gắn. Ảnh vẫn còn trong thư viện, bạn ghi lại khoản chi rồi chọn lại ảnh.');
+  return known;
 };
-const native = m => () => { try { call(m); } catch (e) { toast(e.message); } };
-$('eCamera').onclick = $('bCamera').onclick = native('takePhoto'); $('ePick').onclick = $('bPick').onclick = native('pickPhotos');
+const askPhotos = m => () => { try { call(m, {form: photoForm}); } catch (e) { toast(e.message); } };
+$('eCamera').onclick = $('bCamera').onclick = askPhotos('takePhoto'); $('ePick').onclick = $('bPick').onclick = askPhotos('pickPhotos');
 
 function openCat(c, group = GROUPS[1]) {
   $('cTitle').textContent = c ? 'Sửa mục chi' : 'Thêm mục chi';
@@ -525,10 +581,11 @@ function openCat(c, group = GROUPS[1]) {
   $('cDelete').onclick = () => {
     // Mục chỉ bị ẩn thì các tháng trước vẫn giữ ngân sách cũ.
     call('saveCategory', {...c, past: keepPast(c.past, c, {budget: 0, period: c.period}, monthOf(1))});
-    const gone = call('deleteCategory', {id: c.id}); $('cat').close(); reload(); toast(gone ? 'Đã xóa mục ' + c.name + '.' : 'Mục này đang được dùng nên chỉ được ẩn đi.');
+    const gone = call('deleteCategory', {id: c.id}); if (gone) F.cats.delete(c.name); $('cat').close(); reload(); toast(gone ? 'Đã xóa mục ' + c.name + '.' : 'Mục này đang được dùng nên chỉ được ẩn đi.');
   };
   submit('cat', () => { const was = c && c.name, name = $('cName').value.trim(), next = {budget: budget.optional(), period};
     call('saveCategory', {id: c ? c.id : 0, name: $('cName').value, group: $('cGroup').value, ...next, past: !c || past.checked ? [] : keepPast(c.past, c, next, monthOf(1))});
+    if (was && F.cats.delete(was)) F.cats.add(name);
     // Chuyến đi giữ tên mục chi trong gói của nó, nên đổi theo.
     if (was && was !== name) S.trips.filter(t => [...t.plan, ...t.costs].some(x => x.category === was)).forEach(t => editTrip(t.id, x => [...x.plan, ...x.costs].forEach(y => { if (y.category === was) y.category = name; })));
     return 'Đã lưu mục chi.'; });
@@ -577,8 +634,8 @@ function openPayInfo() {
 }
 enterTo('yBank', 'yNumber'); enterTo('yNumber', 'yOwner');
 
-function ask(title, ok, body, fn) {
-  $('aTitle').textContent = title; $('aOk').textContent = ok; $('aBody').replaceChildren(...body); submit('ask', fn);
+function ask(title, ok, body, fn, again = null) {
+  $('ask').again = again; $('aTitle').textContent = title; $('aOk').textContent = ok; $('aBody').replaceChildren(...body); submit('ask', fn);
 }
 
 // ----- Nhập và khôi phục -----
@@ -592,7 +649,7 @@ async function importExcel(file) {
   const book = parseBook(await readTables(file)), others = {bills: 'hóa đơn chung', reminders: 'lịch nhắc nợ', events: 'lịch hẹn', fixed: 'khoản cố định', trips: 'chuyến đi', extras: 'thu nhập thêm'};
   const withBudget = book.categories.length > 0, all = b => b.rows.length + Object.keys(others).reduce((n, k) => n + b[k].length, 0);
   if (!all(book) && !withBudget) throw new Error('File này không có dòng nào đọc được.');
-  const k = h('input', {type: 'checkbox', checked: book.thousands}), b = h('input', {type: 'checkbox', checked: true}), info = h('div', {className: 'found'});
+  const k = h('input', {type: 'checkbox', checked: book.thousands}), b = h('input', {type: 'checkbox', checked: !(S.income > 0 || S.categories.some(c => c.budget > 0))}), info = h('div', {className: 'found'});
   let data, pack;
   const draw = () => {
     data = scaleBook(book, k.checked); pack = importPack(data, S, withBudget && b.checked ? data.categories : []);
@@ -607,10 +664,11 @@ async function importExcel(file) {
     // File không có mức cũ thì các tháng trước giữ mức đang có trong app.
     if (withBudget && b.checked) pack.categories = pack.categories.map(c => { const old = S.categories.find(x => x.name === c.name); return {...c, past: c.past || (old ? keepPast(old.past, old, {budget: c.budget, period: c.period || 'month'}, monthOf(1)) : [])}; });
     if (withBudget && b.checked && data.income > 0) Object.assign(pack, {income: data.income, incomePast: data.incomePast || keepPast(S.incomePast, S, {income: data.income}, monthOf(1))});
+    if (!expenses.length && !rest && !(withBudget && b.checked)) return 'Không có gì mới để nhập.';
     const {extras, ...more} = pack;
     call('import', extras.length ? {...more, extras: [...S.extras, ...extras]} : more);
-    if (expenses.length) { month = expenses.reduce((m, r) => r.date > m ? r.date : m, '').slice(0, 7); query = ''; resetFilter(); resetSift(); go('ledger'); }
-    return expenses.length || rest ? 'Đã nhập ' + [expenses.length && expenses.length + ' khoản', rest && rest + ' mục ở các phần khác'].filter(Boolean).join(' và ') + '.' : withBudget && b.checked ? 'Đã nhập ngân sách.' : 'Không có gì mới để nhập.';
+    if (expenses.length) { month = movedTo = expenses.reduce((m, r) => r.date > m ? r.date : m, '').slice(0, 7); query = ''; resetFilter(); resetSift(); go('ledger'); }
+    return undoable(expenses.length || rest ? 'Đã nhập ' + [expenses.length && expenses.length + ' khoản', rest && rest + ' mục ở các phần khác'].filter(Boolean).join(' và ') + '.' : 'Đã nhập ngân sách.');
   });
 }
 window.onSaved = (msg, backup) => { if (backup) { call('backupDone'); reload(); } toast(msg); };
@@ -618,15 +676,21 @@ window.onBackup = info => ask('Khôi phục dữ liệu', 'Thay dữ liệu', [h
   h('p', {}, 'Mọi dữ liệu đang có trong app, gồm ' + S.expenses.length + ' khoản chi và ' + S.bills.length + ' hóa đơn chung, sẽ bị thay hết. App giữ lại dữ liệu cũ trong 30 ngày để bạn hoàn tác khi cần.')], () => {
   const n = call('restoreBackup'); query = ''; resetFilter(); resetSift(); showTheme(call('theme'));
   const done = 'Đã khôi phục ' + n + ' khoản.';
-  if (!call('restorePoint')) return done;
-  setTimeout(() => toast(done, () => { try { const text = undoRestore(); reload(); toast(text); } catch (e) { toast(e.message); } }));
-  return '';
+  return call('restorePoint') ? undoable(done) : done;
 });
+
+// File dữ liệu bị hỏng: phần gốc cất file đó đi rồi mở sổ trống. Đã ghi lại từ đầu thì thôi không hỏi nữa.
+window.onDamaged = () => {
+  reload();
+  if (S.expenses.length || S.bills.length || S.trips.length) return;
+  ask('Dữ liệu trên máy bị hỏng', 'Chọn file sao lưu', [h('p', {}, 'App không đọc được sổ của bạn nên đang mở sổ trống. File cũ và ảnh hóa đơn vẫn còn trong máy, đừng gỡ app.'),
+    h('p', {}, 'Hãy lấy lại dữ liệu từ file sao lưu gần nhất.')], () => { call('pickBackup'); return ''; });
+};
 
 // Nút Back của điện thoại: đóng hộp thoại, quay lại chỗ vừa xem trong Tổng quan, rồi về Sổ chi, rồi mới thoát.
 window.onBack = () => {
   if (onPin) return false;
-  const d = [...document.querySelectorAll('dialog[open]')].pop();
+  const d = topDialog();
   if (d) { leave(d); return true; }
   if (tab === 'split' && tripOpen) { closeTrip(); return true; }
   if (trail.length) { goBack(); return true; }

@@ -1,6 +1,7 @@
 // Phần thay cho Android ở bản web cho iPhone: lưu dữ liệu và ảnh trong IndexedDB của máy, chụp ảnh, sao lưu, chia sẻ.
 'use strict';
 let store, before = null, savedBefore = null, revision = 0, database, writing = Promise.resolve();
+let unwritten = false; // lần ghi gần nhất chưa xuống được máy, dữ liệu mới nhất chỉ đang nằm trong app
 const phone = matchMedia('(pointer: coarse)').matches;
 
 const wait = request => new Promise((ok, no) => { request.onsuccess = () => ok(request.result); request.onerror = () => no(request.error); });
@@ -21,23 +22,32 @@ async function loadStore() {
   const main = await wait(table('data', 'readonly').get('main'));
   revision = main ? main.revision : 0;
   store = createStore(main ? main.text : '');
-  before = await wait(table('data', 'readonly').get('before')) || null;
-  if (before && before.at < daysAgo(KEEP_DAYS)) { before = null; await put('data', 'before', null); }
-  savedBefore = before;
+  // Quá hạn thì bỏ; lần ghi kế tiếp sẽ xóa hẳn trong máy.
+  before = savedBefore = await wait(table('data', 'readonly').get('before')) || null;
+  if (before && before.at < daysAgo(KEEP_DAYS)) before = null;
+  else if (before && before.older && before.older.at < daysAgo(KEEP_DAYS)) before = {...before, older: null};
 }
-// Bản dữ liệu ngay trước lần khôi phục gần nhất, để hoàn tác: {text, at, expenses, device, mark: dữ liệu ngay sau khi khôi phục}.
+// Bản dữ liệu ngay trước lần khôi phục và lần nhập Excel gần nhất, để hoàn tác: {kind: 'restore' hoặc 'import', text, at, expenses, device, mark: dữ liệu ngay sau khi khôi phục, older}.
+// Mỗi loại giữ một bản. Bản mới nhất nằm ngoài cùng, bản kia nằm trong older. Bản lưu trước khi có kind là của lần khôi phục.
+const pointNow = kind => ({kind, text: store.text(), at: isoDate(new Date()), expenses: store.call('state').expenses.length, device: deviceChoices()});
+function keepPoint(point) { before = {...point, older: before && (before.kind || 'restore') === point.kind ? before.older || null : before && {...before, older: null}}; }
 const KEEP_DAYS = 30, daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return isoDate(d); };
-const markOf = s => JSON.stringify([s.expenses, s.bills, s.trips]);
+const markOf = s => JSON.stringify(['expenses', 'bills', 'trips', 'events', 'fixed', 'categories', 'income', 'incomePast', 'extras', 'payInfo', 'hiddenPeople'].map(k => s[k]));
 function persist() {
   const main = {revision: ++revision, text: store.text()};
   const kept = before;
-  writing = writing.then(() => new Promise((ok, no) => {
+  const write = () => new Promise((ok, no) => {
     // Ghi cùng một giao dịch, để không bao giờ thay dữ liệu mà mất bản giữ lại.
     const t = database.transaction('data', 'readwrite'), data = t.objectStore('data');
     // Bản giữ lại nặng bằng cả sổ, nên chỉ ghi khi nó thay đổi.
     data.put(main, 'main'); if (kept !== savedBefore) data.put(kept, 'before');
     t.oncomplete = () => { savedBefore = kept; ok(); }; t.onerror = t.onabort = () => no(t.error);
-  })).catch(() => toast('Chưa lưu được vào máy. Hãy kiểm tra bộ nhớ trống rồi thử lại.'));
+  });
+  // App nằm nền lâu thì iPhone có thể ngắt kho dữ liệu: mở lại rồi ghi thêm lần nữa. Vẫn không được thì khi quay lại app sẽ ghi tiếp (xem boot.js).
+  writing = writing.then(write).catch(async () => { await openDatabase(); await write(); }).then(() => { unwritten = false; }, () => {
+    unwritten = true;
+    if (typeof toast === 'function') toast('Chưa lưu được vào máy. Hãy xóa bớt ảnh hoặc app để có chỗ trống, và đừng đóng Chi tiêu trước khi lưu được.');
+  });
 }
 
 // Vẽ lại ảnh nhỏ đi rồi nén JPEG. scale: nhận chiều rộng, chiều cao, trả về tỉ lệ thu nhỏ.
@@ -89,7 +99,7 @@ const Photos = window.Photos = {
   },
   // Dọn ảnh không còn thuộc khoản chi nào. Chừa ảnh mới trong ngày vì có thể đang được nhập dở.
   async cleanUp() {
-    const used = new Set([...store.photoNames(), ...(before ? createStore(before.text).photoNames() : [])]), names = await wait(table('photos', 'readonly').getAllKeys());
+    const used = new Set([store, ...[before, before && before.older].filter(Boolean).map(b => createStore(b.text))].flatMap(s => [...s.photoNames()])), names = await wait(table('photos', 'readonly').getAllKeys());
     for (const n of names) if (!used.has(n.replace(SMALL, '')) && (await wait(table('photos', 'readonly').get(n))).at < Date.now() - DAY) await wait(table('photos', 'readwrite').delete(n));
   }
 };
@@ -102,11 +112,12 @@ function chooseFile(accept, options, done) {
   input.oncancel = () => input.remove();
   document.body.append(input); input.click();
 }
-async function addPhotos(files) {
+async function addPhotos(files, form) {
+  onPhotosStart(form);
   const names = [];
   let failed = 0;
   for (const f of files) try { names.push(await Photos.add(f)); } catch { failed++; }
-  onPhotos(names, failed);
+  onPhotos(names, failed, form);
 }
 // Điện thoại thì mở bảng chia sẻ (có mục Lưu vào Tệp), máy tính thì tải về.
 async function give(file, backup) {
@@ -134,23 +145,25 @@ async function exportBackup(name) {
 let incoming;
 async function readBackup(file) {
   const bad = 'Đây không phải file sao lưu của app, hoặc file đã hỏng.';
+  let data, files, photos = 0;
   try {
-    const files = openZip(await file.arrayBuffer());
-    if (!files || !files.has('data.json')) return toast(bad);
-    const data = JSON.parse(new TextDecoder().decode(await files.get('data.json')()));
-    if (data.app !== 'chitieu' || !Array.isArray(data.categories) || !Array.isArray(data.expenses)) return toast(bad);
-    if (data.version > 7) return toast('File này do bản app mới hơn tạo ra. Hãy cập nhật app trước.');
-    // Chép ảnh vào trước; nếu người dùng không khôi phục thì lần dọn sau sẽ bỏ.
-    let photos = 0;
-    for (const [path, read] of files) {
-      const name = path.slice(7);
-      if (!path.startsWith('photos/') || !PHOTO_NAME.test(name)) continue;
-      photos++;
-      if (!await wait(table('photos', 'readonly').getKey(name))) await put('photos', name, {bytes: await read(), at: Date.now()});
-    }
-    incoming = data;
-    onBackup({expenses: data.expenses.length, bills: (data.bills || []).length, events: (data.events || []).length, fixed: (data.fixed || []).length, trips: (data.trips || []).length, photos});
-  } catch { toast(bad); }
+    files = openZip(await file.arrayBuffer());
+    data = JSON.parse(new TextDecoder().decode(await files.get('data.json')()));
+  } catch { return toast(bad); }
+  if (data.app !== 'chitieu' || !Array.isArray(data.categories) || !Array.isArray(data.expenses)) return toast(bad);
+  if (data.version > 7) return toast('File này do bản app mới hơn tạo ra. Hãy cập nhật app trước.');
+  // Chép ảnh vào trước; nếu người dùng không khôi phục thì lần dọn sau sẽ bỏ.
+  for (const [path, read] of files) {
+    const name = path.slice(7);
+    if (!path.startsWith('photos/') || !PHOTO_NAME.test(name)) continue;
+    photos++;
+    let bytes;
+    try { bytes = await read(); } catch { return toast(bad); }
+    try { if (!await wait(table('photos', 'readonly').getKey(name))) await put('photos', name, {bytes, at: Date.now()}); }
+    catch { return toast('File sao lưu vẫn tốt, nhưng máy không đủ chỗ trống để chép ảnh vào. Hãy xóa bớt ảnh hoặc app rồi thử lại.'); }
+  }
+  incoming = data;
+  onBackup({expenses: data.expenses.length, bills: (data.bills || []).length, events: (data.events || []).length, fixed: (data.fixed || []).length, trips: (data.trips || []).length, photos});
 }
 
 // File lịch (.ics) cho app Lịch của iPhone, có báo trước. Giờ ghi theo giờ của máy.
@@ -174,23 +187,25 @@ function calendarFile({title, at, repeat, lead, note, plan, day, every = 1}) {
 }
 
 const night = matchMedia('(prefers-color-scheme: dark)');
-const themeNow = () => { const mode = localStorage.theme || 'light'; return {mode, dark: mode === 'dark' || mode === 'auto' && night.matches, large: localStorage.large === 'true', look: localStorage.look || '', tint: localStorage.tint || '', cap: localStorage.cap || '', veil: localStorage.veil !== 'false'}; };
+const themeNow = () => { const mode = localStorage.theme || 'light'; return {mode, dark: mode === 'dark' || mode === 'auto' && night.matches, large: localStorage.large === 'true', look: localStorage.look || '', tint: localStorage.tint || '', art: localStorage.art || '', cap: localStorage.cap || '', veil: localStorage.veil !== 'false'}; };
 night.addEventListener('change', () => { if (themeNow().mode === 'auto') onTheme(night.matches); });
 
 // Lựa chọn hiển thị, đi kèm file sao lưu. Mã PIN thì không.
-const deviceChoices = () => { const {mode, large, look, tint, cap, veil} = themeNow(); return {mode, large, look, tint, cap, veil}; };
+const deviceChoices = () => { const {mode, large, look, tint, art, cap, veil} = themeNow(); return {mode, large, look, tint, art, cap, veil}; };
 function applyDevice(d) {
-  if (d && ['light', 'dark', 'auto'].includes(d.mode)) actions.setTheme({mode: d.mode, large: !!d.large, look: String(d.look || ''), tint: String(d.tint || ''), cap: String(d.cap || ''), veil: d.veil !== false});
+  if (d && ['light', 'dark', 'auto'].includes(d.mode)) actions.setTheme({mode: d.mode, large: !!d.large, look: String(d.look || ''), tint: String(d.tint || ''), ...(d.art != null && {art: String(d.art)}), cap: String(d.cap || ''), veil: d.veil !== false});
 }
 const actions = {
   // iPhone không cho app đọc thông báo của app khác.
   notifyStatus: () => ({supported: false, reader: false, enabled: false, silent: true, granted: false, on: 0}), notices: () => [], noticesDone: () => true,
+  scans: () => localStorage.scans || '', saveScans({text}) { localStorage.scans = text; return true; },
   theme: themeNow,
   // Mã PIN là của riêng máy này nên không nằm trong file sao lưu.
-  lock: () => ({on: !!localStorage.pin, pin: localStorage.pin || ''}),
+  lock: () => ({on: !!localStorage.pin, pin: localStorage.pin || '', misses: +localStorage.misses || 0, waitUntil: +localStorage.waitUntil || 0}),
   setLock({pin}) { localStorage.pin = pin; return actions.lock(); },
+  pinMisses({misses, waitUntil}) { Object.assign(localStorage, {misses, waitUntil}); return true; },
   // Chỉ đổi những phần có trong a.
-  setTheme({mode = localStorage.theme || 'light', large = localStorage.large || false, look = localStorage.look || '', tint = localStorage.tint || '', cap = localStorage.cap || '', veil = themeNow().veil}) { Object.assign(localStorage, {theme: mode, large, look, tint, cap, veil}); return themeNow(); },
+  setTheme({mode = localStorage.theme || 'light', large = localStorage.large || false, look = localStorage.look || '', tint = localStorage.tint || '', art = localStorage.art || '', cap = localStorage.cap || '', veil = themeNow().veil}) { Object.assign(localStorage, {theme: mode, large, look, tint, art, cap, veil}); return themeNow(); },
   saveFile(a) { give(new File([a.base64 ? Uint8Array.from(atob(a.content), c => c.charCodeAt(0)) : a.content], a.name, {type: a.mime}), false); return true; },
   // Mở thẳng file lịch: Safari hiện bảng Thêm vào Lịch. Bảng chia sẻ thì chỉ xem trước, không có nút Thêm.
   addToCalendar(a) {
@@ -207,22 +222,24 @@ const actions = {
   exportBackup(a) { exportBackup(a.name).catch(() => toast('Không tạo được file sao lưu.')); return true; },
   pickBackup() { chooseFile('.zip,application/zip', {}, files => readBackup(files[0])); return true; },
   restoreBackup() {
-    const old = store.call('state'), kept = {text: store.text(), at: isoDate(new Date()), expenses: old.expenses.length, device: deviceChoices()};
+    const old = store.call('state'), kept = pointNow('restore');
     const n = store.call('restoreBackup', incoming);
     // Sổ trống, hoặc chưa đổi gì từ lần khôi phục trước (đang thử nhiều file), thì giữ nguyên bản cũ hơn.
-    if (['expenses', 'bills', 'trips', 'events', 'fixed'].some(k => old[k].length) && !(before && before.mark === markOf(old))) before = kept;
+    if (['expenses', 'bills', 'trips', 'events', 'fixed'].some(k => old[k].length) && !(before && before.mark === markOf(old))) keepPoint(kept);
     if (before) before = {...before, mark: markOf(store.call('state'))};
     applyDevice(incoming.device); incoming = null; persist(); return n;
   },
-  restorePoint: () => before && {at: before.at, expenses: before.expenses},
+  import(a) { const kept = pointNow('import'), n = store.call('import', a); keepPoint(kept); persist(); return n; },
+  restorePoint: () => before && {kind: before.kind || 'restore', at: before.at, expenses: before.expenses},
   undoRestore() {
     if (!before) throw new UserError('Bản giữ lại không còn nữa.');
-    store = createStore(before.text); applyDevice(before.device); before = null; persist();
+    store = createStore(before.text); if (before.kind !== 'import') applyDevice(before.device);
+    before = before.older || null; persist();
     return store.call('state').expenses.length;
   },
   // Chỉ nhận JPEG, PNG thì iPhone tự đổi ảnh HEIC sang JPEG khi đưa vào.
-  takePhoto() { chooseFile('image/jpeg,image/png', {camera: true}, addPhotos); return true; },
-  pickPhotos() { chooseFile('image/jpeg,image/png', {multiple: true}, addPhotos); return true; }
+  takePhoto({form}) { chooseFile('image/jpeg,image/png', {camera: true}, files => addPhotos(files, form)); return true; },
+  pickPhotos({form}) { chooseFile('image/jpeg,image/png', {multiple: true}, files => addPhotos(files, form)); return true; }
 };
 window.Native = {call(method, args) {
   try {

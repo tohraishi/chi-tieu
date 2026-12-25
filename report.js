@@ -59,7 +59,8 @@ function spentHero(total, budget, note, when, saving = false) {
   if (!(budget > 0)) return hero(cls, done, total, null, h('p', {className: 'lead'}, note));
   const left = budget - total, st = status(total, budget, saving), t = total / budget * 100, percent = (left > 0 ? Math.min(99, Math.round(t)) : Math.round(t)).toLocaleString('vi-VN') + '%';
   const goal = (saving ? 'mục tiêu ' : 'ngân sách ') + when + ' ' + money(budget);
-  const text = left < 0 ? 'Vượt ' + goal : saving ? (left ? 'Đạt ' + percent + ' ' : 'Đã đạt ') + goal : !left ? 'Đã dùng hết ' + goal : (st.cls ? 'Sắp hết, đã' : 'Đã') + ' chi ' + percent + ' ' + goal;
+  // Vượt bao nhiêu đã ghi ở cột bên phải, nên dòng này chỉ nói đã chi mấy phần.
+  const text = left < 0 ? (saving ? 'Đạt ' : 'Đã chi ') + Math.max(101, Math.round(t)).toLocaleString('vi-VN') + '% ' + goal : saving ? (left ? 'Đạt ' + percent + ' ' : 'Đã đạt ') + goal : !left ? 'Đã dùng hết ' + goal : (st.cls ? 'Sắp hết, đã' : 'Đã') + ' chi ' + percent + ' ' + goal;
   return hero(left < 0 ? 'over' : cls, done, total, left < 0 ? ['Vượt', money(-left)] : [saving ? 'Còn thiếu' : 'Ngân sách còn', money(left)],
     bar(total / budget, false, 'gauge' + (st.cls === 'warn' ? ' near' : '')), h('p', {className: 'lead ' + st.cls}, alertMark(st), text));
 }
@@ -113,7 +114,9 @@ function monthView() {
   const fact = (label, value, cls = '') => h('div', {}, h('small', {}, label), h('b', {className: 'n ' + cls}, value));
   // Tháng đang chạy: khoản cố định chưa trả cũng là tiền sẽ chi, nên trừ trước.
   const unpaid = left ? unpaidFixeds() : [], reserved = sum(unpaid), rest = income - spent - reserved - soon;
-  const facts = [b > spent && left > 0 && fact('Chi được mỗi ngày', money(Math.floor(Math.max(0, b - spent - reserved - soon) / left / 1000) * 1000)),
+  // Phần ngân sách để dành mà chưa để dành thì cũng không phải tiền để chi.
+  const saved = list => sum(list.filter(x => groupOf(x.category) === 2)), toSave = Math.max(0, groupBudget(2, month) - saving - saved(coming) - saved(unpaid));
+  const facts = [b > spent && left > 0 && fact('Chi được mỗi ngày', money(Math.floor(Math.max(0, b - spent - reserved - soon - toSave) / left / 1000) * 1000)),
     income > 0 && fact(spent > income ? 'Chi quá thu nhập' : rest < 0 ? 'Sẽ vượt thu nhập' : 'Thu nhập còn', money(Math.abs(spent > income ? income - spent : rest)), rest < 0 ? 'bad' : ''),
     income > 0 && fact('Đã để dành', (saving / income * 100).toLocaleString('vi-VN', {maximumFractionDigits: 1}) + '% thu nhập')].filter(Boolean);
   const weeks = WEEKS.filter(w => w[0] <= days).map(([a, end], i) => {
@@ -135,11 +138,13 @@ function yearView() {
     const id = year + '-' + pad(i + 1);
     return {now: isoDate(new Date()).startsWith(id), label: 'T' + (i + 1), name: 'Tháng ' + pad(i + 1), value: sum(list.filter(e => e.date.startsWith(id))), onclick: () => drill(() => { month = id; show('month'); })};
   }), active = months.filter(m => m.value).length;
+  // Tháng này chưa hết nên không tính vào trung bình, trừ khi chỉ có mỗi tháng này.
+  const full = months.filter(m => m.value && !m.now), some = full.length ? full : months.filter(m => m.value), average = active ? Math.round(some.reduce((n, m) => n + m.value, 0) / some.length / 1000) * 1000 : 0;
   const top = spentHero(total, budgetTotal(String(year)), active ? 'Chưa đặt ngân sách' : 'Chưa có khoản chi nào', 'năm');
   if (coming) top.append(coming);
   return [period('Năm ' + year, d => { year += d; render(); }, 'Năm'), top,
     total > 0 && heading('Theo tháng', chartUnit(months)[1]), total > 0 && columns(months),
-    heading('Theo nhóm', active ? 'Trung bình ' + money(Math.round(total / active / 1000) * 1000) + '/tháng' : ''), groupCards(list, String(year))];
+    heading('Theo nhóm', active ? 'Trung bình ' + money(average) + '/tháng' : ''), groupCards(list, String(year))];
 }
 
 // Chỉ để thiết lập: thu nhập và ngân sách từng mục theo tháng, quý hoặc năm. Đã chi bao nhiêu thì xem ở Theo tháng, Theo năm.

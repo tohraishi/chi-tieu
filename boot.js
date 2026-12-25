@@ -27,15 +27,19 @@ async function boot() {
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   store.call('purge', {}); persist();
-  for (const f of ['lock.js', 'app.js', 'calendar.js', 'report.js', 'filter.js', 'views.js', 'notice.js', 'plan.js', 'split.js', 'fixed.js', 'trip.js', 'help.js', 'start.js']) await load(f);
+  for (const f of ['lock.js', 'app.js', 'calendar.js', 'report.js', 'filter.js', 'views.js', 'notice.js', 'plan.js', 'split.js', 'fixed.js', 'trip.js', 'help.js', 'scan.js', 'start.js']) await load(f);
   followKeyboard();
   Photos.cleanUp().catch(() => {});
   // App mở ở hai chỗ thì chỗ cũ lấy lại dữ liệu mới nhất khi quay lại.
   document.addEventListener('visibilitychange', async () => {
+    // Đang bật khóa thì không để nội dung hiện trong màn hình chuyển app.
+    document.documentElement.classList.toggle('away', document.hidden && lock.on);
     if (document.visibilityState !== 'visible') return;
     await writing;
-    const main = await wait(table('data', 'readonly').get('main'));
-    if (main && main.revision !== revision) { await loadStore(); reload(); }
+    if (unwritten) return persist(); // trong app đang có khoản chưa ghi được xuống máy, không được đọc đè lên
+    const latest = () => wait(table('data', 'readonly').get('main'));
+    const main = await latest().catch(async () => { await openDatabase(); return latest(); });
+    if (main && main.revision > revision) { await loadStore(); reload(); }
   });
 }
 boot();

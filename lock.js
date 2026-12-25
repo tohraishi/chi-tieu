@@ -4,8 +4,11 @@
 const lockCall = (method, a = {}) => { const r = JSON.parse(Native.call(method, JSON.stringify(a))); if (!r.ok) throw new Error(r.error); return r.data; };
 const PIN = 4, RELOCK = 60000;
 let lock = lockCall('lock'); // {on, pin: 'muối:băm mã:băm câu trả lời:câu hỏi', finger: đang dùng vân tay, reader: '' máy không có, 'none' chưa cài vân tay, 'ok', old: đang dùng kiểu khóa của bản cũ}
-let typed = '', onPin = null, misses = 0, waitUntil = 0, leftAt = 0;
+let typed = '', onPin = null, misses = lock.misses || 0, waitUntil = lock.waitUntil || 0, leftAt = 0;
 const $l = id => document.getElementById(id);
+// Hộp thoại mở sau cùng nằm trên cùng. Đánh số lúc mở, vì vị trí trong trang không cho biết cái nào mở sau.
+{ const show = HTMLDialogElement.prototype.showModal; let count = 0; HTMLDialogElement.prototype.showModal = function () { if (!this.open) { show.call(this); this.order = ++count; } }; }
+const topDialog = () => [...document.querySelectorAll('dialog[open]')].sort((a, b) => a.order - b.order).pop();
 
 async function hashPin(code, salt) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
@@ -16,9 +19,12 @@ const samePin = async code => { const [salt, hash] = lock.pin.split(':'); return
 const question = () => lock.pin.split(':').slice(3).join(':');
 // "05/03/1998" giống "5-3-1998", "Trường Kim Đồng" giống "truong kim dong".
 const answerKey = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w => w.replace(/^0+(?=\d)/, '')).join(' ');
-// Mã PIN và câu trả lời dùng chung bộ đếm: sai 5 lần thì chờ 30 giây.
-const resting = () => { const rest = Math.ceil((waitUntil - Date.now()) / 1000); return rest > 0 ? 'Sai quá nhiều lần. Thử lại sau ' + rest + ' giây.' : ''; };
-function missed(text) { if (++misses >= 5) { misses = 0; waitUntil = Date.now() + 30000; } return resting() || text; }
+// Mã PIN và câu trả lời dùng chung bộ đếm: sai 5 lần thì chờ 30 giây. Phần gốc giữ bộ đếm này, để đóng app mở lại vẫn phải chờ.
+const REST = 30000;
+const resting = () => { const rest = Math.ceil(Math.min(waitUntil - Date.now(), REST) / 1000); return rest > 0 ? 'Sai quá nhiều lần. Thử lại sau ' + rest + ' giây.' : ''; };
+const keepMisses = () => lockCall('pinMisses', {misses, waitUntil});
+function missed(text) { if (++misses >= 5) { misses = 0; waitUntil = Date.now() + REST; } keepMisses(); return resting() || text; }
+function passed() { if (misses || waitUntil) { misses = waitUntil = 0; keepMisses(); } }
 
 function drawDots() { $l('lockDots').replaceChildren(...Array.from({length: PIN}, (_, i) => Object.assign(document.createElement('i'), {className: i < typed.length ? 'on' : ''}))); $l('lockDots').ariaLabel = 'Đã nhập ' + typed.length + ' trên ' + PIN + ' số'; }
 // Hiện màn hình nhập mã; done(mã) chạy khi đủ số. Có back thì hiện nút Hủy.
@@ -39,7 +45,7 @@ $l('lockAsk').onsubmit = async e => {
   const [salt, , answer] = lock.pin.split(':'), text = answerKey($l('lockAnswer').value);
   if (!text || resting()) { $l('lockNote').textContent = resting() || 'Hãy nhập câu trả lời.'; return; }
   if (await hashPin(text, salt) !== answer) { $l('lockNote').textContent = missed('Câu trả lời chưa đúng.'); return; }
-  misses = 0;
+  passed();
   choosePin('Đã đặt mã PIN mới.', async code => [salt, await hashPin(code, salt), answer, question()].join(':'), lockNow);
 };
 // Hộp thoại mở sau cùng mới bấm được, nên màn hình khóa phải luôn là hộp thoại trên cùng.
@@ -58,13 +64,13 @@ function wrongPin(text) { typed = ''; drawDots(); $l('lockNote').textContent = t
 function lockNow() {
   if (!lock.on) return;
   askPin('Nhập mã PIN', async code => {
-    if (await samePin(code)) { misses = 0; closePin(); return; }
+    if (await samePin(code)) { passed(); closePin(); return; }
     wrongPin(missed('Mã PIN chưa đúng.'));
   });
   if (lock.finger) lockCall('askFinger');
 }
 // Phần gốc gọi khi vân tay đúng. Đang đặt lại mã thì onPin là việc khác nên vẫn mở được, vì đã đúng chủ máy.
-window.onFinger = () => { if (onPin && lock.finger) { misses = 0; waitUntil = 0; closePin(); } };
+window.onFinger = () => { if (onPin && lock.finger) { passed(); closePin(); } };
 $l('lockKeys').replaceChildren(...['1', '2', '3', '4', '5', '6', '7', '8', '9', 'finger', '0', 'back'].map(k => {
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = k === 'back' ? '⌫' : k; b.ariaLabel = k === 'back' ? 'Xóa một số' : k; b.onclick = () => press(k);
@@ -76,7 +82,7 @@ addEventListener('keydown', e => { if (!onPin || !$l('lockAsk').hidden) return; 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) leftAt = Date.now();
   else if (leftAt && Date.now() - leftAt > RELOCK) {
-    if (theme.veil === true && !veiled) { veiled = true; reload(); }
+    if (theme.veil === true && !veiled) veil(true);
     if (!onPin) lockNow();
   }
 });
@@ -106,7 +112,7 @@ function pinLock() {
   $l('pinQuestion').hidden = had; $l('pinOwn').value = ''; $l('pinOwn').hidden = true;
   optionField($l('pinAsk'), 'Câu hỏi khi quên mã PIN', [...QUESTIONS, OWN], q, v => { q = v; $l('pinOwn').hidden = v !== OWN; });
   drawFinger();
-  const guard = async () => { if (resting()) throw new Error(resting()); if (!await samePin(pinOf('pinOld', 'Mã PIN hiện tại'))) throw new Error(missed('Mã PIN hiện tại chưa đúng.')); misses = 0; };
+  const guard = async () => { if (resting()) throw new Error(resting()); if (!await samePin(pinOf('pinOld', 'Mã PIN hiện tại'))) throw new Error(missed('Mã PIN hiện tại chưa đúng.')); passed(); };
   let busy = false;
   const act = async job => { if (busy) return; busy = true; err.textContent = ''; try { const text = await job(); d.close(); render(); if (text) toast(text); } catch (x) { err.textContent = x.message; } busy = false; };
   d.oninput = e => { err.textContent = ''; if (e.target.classList.contains('pin')) e.target.value = e.target.value.replace(/\D/g, ''); };

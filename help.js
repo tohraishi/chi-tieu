@@ -10,12 +10,12 @@ function helpParts() {
       ['Bốn mục ở thanh dưới', ['**Sổ chi**: mọi khoản chi theo từng ngày.', '**Chia tiền**: hóa đơn chung, ai nợ ai, chuyến đi.', '**Tổng quan**: xem theo tháng, theo năm và đặt ngân sách.', '**Cài đặt**: giao diện, khóa app, sao lưu.'], '', true],
       ['Nút dấu + ở giữa', ['Ở **Sổ chi**, **Tổng quan**, **Cài đặt**: ghi một khoản chi.', 'Ở **Chia tiền**: thêm hóa đơn chung.', 'Ở **Chia tiền** > **Chuyến đi**: tạo chuyến đi. Đang mở một chuyến thì thêm khoản hoặc thêm người vào chuyến đó.'], '', true],
       ['Nên làm gì khi mới dùng', ['Bấm **+** để ghi khoản chi đầu tiên.', 'Vào **Tổng quan** > **Ngân sách**, nhập thu nhập và ngân sách từng mục.', 'Cũng ở đó, mở **Khoản cố định** và thêm tiền trọ, internet...', 'Vào **Cài đặt** > **Sao lưu** để giữ một bản dự phòng.']],
-      ['Bấm nhầm thì làm sao', ['Sau khi xóa, bỏ qua hoặc đánh dấu đã trả, một thông báo nhỏ hiện ra trong khoảng 8 giây.', 'Bấm **Hoàn tác** trên thông báo đó để lấy lại.', 'Quá 8 giây thì vào **Cài đặt** > **Vừa xóa** để lấy lại.', 'Đang nhập dở mà bấm **Đóng**, app hỏi lại trước khi bỏ.'], '', true],
+      ['Bấm nhầm thì làm sao', ['Sau khi xóa, bỏ qua hoặc đánh dấu đã trả, một thông báo nhỏ hiện ra trong khoảng 8 giây.', 'Bấm **Hoàn tác** trên thông báo đó để lấy lại.', 'Quá 8 giây thì thứ đã xóa nằm ở **Cài đặt** > **Vừa xóa**. Đánh dấu nhầm đã trả thì mở lại khoản đó, bấm **Bỏ đánh dấu**.', ...(reads ? ['Thông báo đã bỏ qua quá 8 giây thì không lấy lại được, bạn ghi tay bằng nút **+**.'] : []), 'Đang nhập dở mà bấm **Đóng**, app hỏi lại trước khi bỏ.'], '', true],
     ]],
     ['Ghi khoản chi', 'Ghi mới, sửa, xóa, ảnh hóa đơn', 'M12 5v14M5 12h14', [
       ['Ghi một khoản mới', ['Bấm **+** ở Sổ chi.', 'Nhập **Mô tả**, ví dụ: Ăn sáng.', 'Nhập **Số tiền** và chọn **Mục chi**.', 'Xem lại ngày và cách trả, rồi bấm **Lưu**.'], 'Ngày đó đã có khoản cùng tên và số tiền thì app nhắc nhẹ để bạn khỏi ghi trùng.'],
       ['Nhập số tiền cho nhanh', ['Đơn vị mặc định là nghìn đồng: gõ 65 là 65.000 đ.', 'Bấm vào đơn vị cạnh ô số để đổi sang đồng hoặc triệu đồng.', 'Bấm **+10k**, **+50k**... để cộng dồn vào số đang có.']],
-      ['Ghi lại khoản đã từng ghi', ['Gõ vài chữ đầu của mô tả cũ.', 'Bấm vào gợi ý hiện bên dưới, app điền luôn số tiền, mục chi và cách trả.']],
+      ['Ghi lại khoản đã từng ghi', ['Gõ vài chữ đầu của mô tả cũ.', 'Bấm vào gợi ý hiện bên dưới, app điền luôn số tiền, mục chi và cách trả. Đã gõ số tiền rồi thì app giữ số bạn gõ.']],
       ['Thêm ghi chú và ảnh hóa đơn', ['Mở **Thêm chi tiết** ở cuối form.', 'Nhập **Ghi chú**, hoặc bấm **Chụp ảnh** / **Chọn từ thư viện**.', 'Bấm vào ảnh để xem lớn, bấm thêm lần nữa để phóng to. Bấm **Gỡ ảnh** nếu chọn nhầm.']],
       ['Ghi trước một khoản sắp chi', ['Ghi như bình thường và chọn ngày sau hôm nay.', 'Khoản đó có nhãn **Sắp chi**, tới ngày mới tính vào **Đã chi**.', 'Phần chi được mỗi ngày và thu nhập còn lại ở **Tổng quan** đã trừ trước khoản này.'], '', true],
       ['Khoản lặp lại hằng tháng', ['Mở **Thêm chi tiết**, tích **Lặp lại hằng tháng** rồi lưu.', 'App thêm khoản đó vào Khoản cố định và nhắc đúng ngày mỗi tháng.']],
@@ -26,13 +26,13 @@ function helpParts() {
     ['Xem và tìm trong Sổ chi', 'Đổi tháng, tìm, lọc, lịch, biểu đồ', 'M10.500 4a6.500 6.500 0 100 13 6.500 6.500 0 000-13zM15.500 15.500L20 20', [
       ['Đổi tháng', ['Bấm mũi tên hai bên tên tháng ở thẻ đầu trang.']],
       ['Tìm khoản chi', ['Gõ vào ô **Tìm khoản chi**, có dấu hay không dấu đều được.', 'App tìm trong mô tả và ghi chú. Gõ đủ tên mục chi thì hiện mọi khoản của mục đó.'], 'App chỉ tìm trong thời gian đang xem. Muốn tìm hết thì bấm **Lọc** và chọn **Tất cả**.'],
-      ['Lọc', ['Bấm **Lọc**.', 'Chọn thời gian (ngày, tháng, năm, khoảng, tất cả), mục chi và khoảng tiền.', 'Bấm **Xem ... khoản**.', 'Điều kiện đang lọc hiện dưới ô tìm. Bấm vào để bỏ từng cái, hoặc mở **Lọc** rồi bấm **Xóa lọc**.']],
+      ['Lọc', ['Bấm **Lọc**.', 'Chọn thời gian (ngày, tháng, năm, khoảng, tất cả), mục chi và khoảng tiền.', 'Bấm **Xem ... khoản**.', 'Điều kiện đang lọc hiện dưới ô tìm, bấm vào để bỏ từng cái. Muốn bỏ hết thì mở **Lọc**, bấm **Xóa lọc**, rồi bấm **Xem ... khoản**.']],
       ['Xem dạng lịch hoặc biểu đồ', ['Bấm nút nhỏ bên phải nút **Lọc**.', 'Chọn **Danh sách**, **Lịch** hoặc **Biểu đồ**.', 'Ở Lịch, ô đậm hơn là ngày chi nhiều hơn. Bấm vào ngày để xem các khoản.', 'Ở Biểu đồ, bấm vào một cột để xem riêng thời gian đó, bấm vào mục chi để xem từng khoản.']],
     ]],
     ['Khoản chờ ghi', 'Những khoản app nhắc bạn ghi vào sổ', 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5', [
-      ['Có những gì trong đó', ['Khoản cố định đã đến ngày trả.', 'Lịch hẹn đã qua, có dự kiến chi mà chưa ghi.', ...(reads ? ['Khoản đọc từ thông báo MoMo, ngân hàng, nếu bạn đã bật.'] : [])], '', true],
-      ['Ghi hoặc bỏ qua', ['Ở Sổ chi, bấm **Khoản chờ ghi**.', 'Bấm **Ghi** để vào sổ ngay. Nút **Sửa và ghi** hoặc **Nhập số tiền** mở form để bạn điền số thật.', 'Khoản chưa rõ mục chi thì bấm **Chọn mục** trước. Muốn đổi mục chi thì bấm biểu tượng bên trái.', 'Bấm **Bỏ qua** nếu không muốn ghi.', 'Có từ hai khoản đủ thông tin thì ghi một lượt được bằng nút **Ghi ... khoản** ở dưới.']],
-      ...(reads ? [['Dòng "Có thể trùng với..."', ['Dòng này hiện khi ví và ngân hàng cùng báo một khoản, hoặc sổ đã có khoản giống vậy.', 'Xem lại, nếu trùng thật thì bấm **Bỏ qua**.']]] : []),
+      ['Có những gì trong đó', ['Khoản cố định đã đến ngày trả.', 'Lịch hẹn đã qua, có dự kiến chi mà chưa ghi.', ...(reads ? ['Khoản đọc từ thông báo MoMo, ngân hàng, nếu bạn đã bật.'] : []), 'Khoản đọc từ ảnh lịch sử giao dịch.'], '', true],
+      ['Ghi hoặc bỏ qua', ['Ở Sổ chi, bấm **Khoản chờ ghi**.', 'Bấm **Ghi** để vào sổ ngay. Nút **Sửa và ghi** hoặc **Nhập số tiền** mở form để bạn điền số thật.', 'Khoản đọc từ ' + (reads ? 'thông báo hoặc ảnh' : 'ảnh') + ' mà chưa rõ mục chi thì bấm **Chọn mục** trước. Muốn đổi mục chi thì bấm biểu tượng bên trái.', 'Bấm **Bỏ qua** nếu không muốn ghi.', 'Có từ hai khoản đủ thông tin thì ghi một lượt được bằng nút **Ghi ... khoản** ở dưới.']],
+      ['Dòng nhắc có hình tam giác', ['"Có thể trùng với...": ' + (reads ? 'ví và ngân hàng cùng báo một khoản, thông báo và ảnh có cùng một khoản, hoặc ' : '') + 'sổ đã có khoản giống vậy.', '"Sổ đã có khoản cùng số tiền trong ngày" và "Ảnh khác cũng có một khoản giống hệt": có thể là khoản đã ghi, cũng có thể là hai lần mua khác nhau.', '"Chưa đọc chắc số tiền hoặc ngày": mở ảnh ra so lại trước khi ghi.', 'Trùng thật thì bấm **Bỏ qua**, không trùng thì bấm **Ghi**.'], '', true],
       ['Khi đã ghi hết', ['Nút đổi thành dấu tích và chữ "Đã hết", không cần làm gì thêm.']],
     ]],
     ['Lịch hẹn', 'Đặt hẹn, nhắc trước, dự kiến chi', CALENDAR, [
@@ -51,7 +51,7 @@ function helpParts() {
       ...(android ? [] : [['Để iPhone báo đúng ngày', ['Lưu xong, bấm **Thêm vào Lịch** để app Lịch của máy nhắc hằng tháng.']]]),
     ]],
     ['Chia tiền với bạn bè', 'Hóa đơn chung, ai nợ ai, nhắc trả tiền', CREW, [
-      ['Bạn trả trước cho cả nhóm', ['Vào **Chia tiền**, bấm **+**, chọn **Tôi trả trước**.', 'Nhập mô tả và số tiền cả hóa đơn.', 'Thêm tên bạn bè ở phần **Chia cho**.', 'Ô để trống thì chia đều. Ai trả số riêng thì nhập vào ô của người đó.', 'Bấm **Lưu**. Phần của bạn tự vào Sổ chi nếu đang tích ô ghi vào sổ.'], 'Bạn không ăn chung thì bấm dấu x cạnh "Tôi" để bỏ phần của mình.'],
+      ['Bạn trả trước cho cả nhóm', ['Vào **Chia tiền**, bấm **+**, chọn **Tôi trả trước**.', 'Nhập mô tả và số tiền cả hóa đơn.', 'Thêm tên bạn bè ở phần **Chia cho**.', 'Ô để trống thì chia đều. Ai trả số riêng thì nhập vào ô của người đó.', 'Bấm **Lưu**. Phần của bạn tự vào Sổ chi nếu đang tích ô ghi vào sổ.'], 'Bạn không ăn chung thì bấm dấu x cạnh "Tôi" để bỏ phần của mình. Đã lỡ ghi cả hóa đơn vào Sổ chi thì app hỏi có bỏ khoản đó không, để khỏi tính hai lần.'],
       ['Bạn bè trả hộ bạn', ['Bấm **+**, chọn **Bạn bè trả hộ**.', 'Nhập phần của bạn và tên người trả hộ rồi lưu.', 'Khoản này nằm ở **Tôi nợ**. Trả lại đủ tiền rồi thì bấm **Đã trả**.', 'Mới trả một ít thì bấm vào khoản đó, bấm **Trả một phần** và nhập số tiền. App giữ lại phần còn nợ.'], 'Đánh dấu nhầm thì mở lại khoản đó và bấm **Bỏ đánh dấu**.'],
       ['Hóa đơn chung được hoàn tiền', ['Mở hóa đơn, bấm **Được hoàn tiền**.', 'Nhập tổng số cả nhóm được hoàn, app giảm phần của mọi người theo cùng tỉ lệ.', 'Xem lại các phần rồi bấm **Lưu**. Phần của bạn trong Sổ chi cũng giảm theo.'], 'Ai đã trả theo số cũ thì app báo cần đưa lại người đó bao nhiêu. Hoàn đủ cả hóa đơn thì hóa đơn được bỏ khỏi sổ.'],
       ['Khi bạn bè trả tiền', ['Ở **Bạn bè**, bấm **Đã trả** cạnh tên nếu người đó trả hết.', 'Trả trọn vài hóa đơn thì bấm vào tên, bỏ tích những hóa đơn chưa trả, rồi bấm **Đã trả**.', 'Chỉ đưa trước một ít thì bấm vào tên, bấm **Nhận một phần** và nhập số tiền. App trừ vào hóa đơn cũ nhất trước.', 'Đánh dấu nhầm thì mở lại tên đó và bấm **Bỏ đánh dấu**.']],
@@ -66,16 +66,16 @@ function helpParts() {
     ['Chuyến đi', 'Dự chi, thu quỹ, chia tiền sau chuyến', ICONS['Du lịch'], [
       ['Tạo chuyến đi', ['Vào **Chia tiền** > **Chuyến đi**, bấm **+**.', 'Nhập tên, ngày đi, ngày về và thêm người đi cùng.', 'Chọn **Thủ quỹ** là người giữ tiền, rồi bấm **Lưu**.']],
       ['Lên dự chi', ['Mở chuyến, ở tab **Dự chi** bấm **+**.', 'Nhập khoản dự kiến, chọn tính cho cả nhóm hay mỗi người.', 'Thẻ đầu trang cho biết mỗi người cần đóng khoảng bao nhiêu.']],
-      ['Thu quỹ', ['Ở tab **Thu quỹ**, bấm **Đã đóng** khi ai đó đóng đủ.', 'Đóng một phần thì bấm vào tên và nhập ở **Ghi thêm lần đóng**.', 'Bấm **+** ở tab này để thêm người. Đổi thủ quỹ ở nút đầu danh sách.']],
+      ['Thu quỹ', ['Ở tab **Thu quỹ**, bấm **Đã đóng** khi ai đó đóng đủ.', 'Đóng một phần thì bấm vào tên và nhập ở **Ghi thêm lần đóng**.', 'Bấm **+** ở tab này để thêm người. Đổi thủ quỹ ở nút đầu danh sách.'], 'Ai không phải đóng thì bấm vào tên và nhập 0 ở **Dự thu từ người này**. Người đi từ giữa chuyến: lúc thêm bằng nút **+**, bỏ dấu ở dòng **Tính cả vào ... khoản cả nhóm đã chi**.'],
       ['Ghi khoản đã chi', ['Ở tab **Dự chi**, bấm **Ghi chi** cạnh khoản đã dự tính.', 'Hoặc ở tab **Đã chi**, bấm **+** để ghi khoản mới.', 'Chọn ai chi và chia cho những ai, rồi bấm **Lưu**.', 'Phần **Tạm tính** bên dưới cho biết ai đưa thêm, ai nhận lại.']],
-      ['Gửi cho nhóm, xuất bảng tính', ['Các nút này nằm ở tab **Chia sẻ** của chuyến đi.', '**Gửi kế hoạch**: tin nhắn về dự chi và tiền đóng quỹ.', '**Gửi kết quả**: tin nhắn về khoản đã chi và cách chia. Nút này hiện khi đã có khoản chi.', '**Xuất Google Sheets**: tạo file bảng tính để bạn đưa lên Drive cho cả nhóm xem.'], '', true],
-      ['Chốt chuyến đi', ['Đi về, vào tab **Đã chi**, bấm **Chốt chuyến đi**.', 'Phần của bạn vào Sổ chi, tiền còn thiếu vào **Bạn bè** hoặc **Tôi nợ**.', 'Cần sửa thì bấm **Mở lại**, app rút các khoản đã ghi ra.'], 'Nếu thủ quỹ là người khác, app chỉ theo dõi khoản giữa bạn và thủ quỹ.'],
-      ['Sửa hoặc xóa chuyến', ['Mở chuyến, bấm hình bút chì ở góc trên.', 'Sửa rồi bấm **Lưu**, hoặc bấm **Xóa chuyến đi này**.']],
+      ['Gửi cho nhóm, xuất bảng tính', ['Các nút này nằm ở tab **Chia sẻ** của chuyến đi.', '**Gửi kế hoạch**: tin nhắn về dự chi và tiền đóng quỹ. Nút này hiện khi chuyến chưa chốt và đã có dự chi.', '**Gửi kết quả**: tin nhắn về khoản đã chi và cách chia. Nút này hiện khi đã có khoản chi.', '**Xuất Google Sheets**: tạo file bảng tính để bạn đưa lên Drive cho cả nhóm xem.'], '', true],
+      ['Chốt chuyến đi', ['Đi về, vào tab **Đã chi**, bấm **Chốt chuyến đi**.', 'Phần của bạn vào Sổ chi, đúng tháng đã chi. Tiền còn thiếu vào **Bạn bè** hoặc **Tôi nợ**.', 'Cần sửa thì bấm **Mở lại**, app rút các khoản đã ghi ra.'], 'Nếu thủ quỹ là người khác, app chỉ theo dõi khoản giữa bạn và thủ quỹ.'],
+      ['Sửa hoặc xóa chuyến', ['Mở chuyến, bấm hình bút chì ở góc trên.', 'Sửa rồi bấm **Lưu**, hoặc bấm **Xóa chuyến đi này**.'], 'Chuyến đã chốt thì bấm **Mở lại** trước.'],
     ]],
     ['Tổng quan', 'Xem chi tiêu theo tháng, theo năm', LOOKS.chart[1], [
       ['Xem theo tháng', ['Vào **Tổng quan** > **Theo tháng**. Đổi tháng bằng mũi tên ở thẻ đầu trang.', 'Thẻ đầu trang cho biết đã chi bao nhiêu và ngân sách còn bao nhiêu.', 'Bấm vào một nhóm để xem các mục chi, bấm tiếp vào mục để xem từng khoản.', 'Bấm vào một cột ở **Theo tuần** để xem các khoản của tuần đó.']],
-      ['Chi được mỗi ngày', ['Đây là số tiền bạn còn chi được mỗi ngày tới cuối tháng mà không vượt ngân sách.', 'App đã trừ trước các khoản cố định chưa trả.'], 'Chỉ hiện ở tháng này, khi đã đặt ngân sách và chưa chi vượt.'],
-      ['So với tháng trước', ['Bấm vào dòng "... so với tháng ..." để xem mục nào tăng, mục nào giảm.', 'Tháng đang chạy thì app chỉ so tới cùng ngày của tháng trước.'], 'Dòng này hiện khi cả hai tháng đều có khoản chi.'],
+      ['Chi được mỗi ngày', ['Đây là số tiền bạn còn chi được mỗi ngày tới cuối tháng mà không vượt ngân sách.', 'App đã trừ trước các khoản cố định chưa trả, khoản sắp chi, và phần ngân sách tiết kiệm bạn chưa để dành.'], 'Chỉ hiện ở tháng này, khi đã đặt ngân sách và chưa chi vượt.'],
+      ['So với tháng trước', ['Bấm vào dòng "... so với ..." để xem mục nào tăng, mục nào giảm.', 'Tháng đang chạy thì app chỉ so tới cùng ngày của tháng trước.'], 'Dòng này hiện khi cả hai tháng đều có khoản chi.'],
       ['Xem theo năm', ['Chọn **Theo năm**. Bấm vào cột của một tháng để mở tháng đó.']],
     ]],
     ['Ngân sách và mục chi', 'Thu nhập, mức chi, thêm hoặc ẩn mục', ICONS['Tiết kiệm'], [
@@ -86,15 +86,18 @@ function helpParts() {
       ['Thêm mục chi', ['Bấm **Thêm mục chi** ở cuối trang Ngân sách, hoặc trong từng nhóm.', 'Nhập tên, chọn nhóm rồi bấm **Lưu**.']],
       ['Xóa hoặc ẩn mục chi', ['Bấm vào mục, bấm **Xóa mục chi này**.', 'Mục đã có khoản chi thì chỉ được ẩn đi, để sổ cũ không mất.', 'Muốn dùng lại thì mở **Mục đã ẩn** và bấm vào tên mục.']],
     ]],
-    reads ? ['Đọc thông báo', 'Tự lấy khoản chi từ MoMo, ngân hàng', SIGNS.read, [
+    reads && ['Đọc thông báo', 'Tự lấy khoản chi từ MoMo, ngân hàng', SIGNS.read, [
       ['Bật đọc thông báo', ['Vào **Cài đặt** > **Đọc thông báo**, bật **Cho phép đọc**.', 'Bước 1: tích những app được đọc.', 'Bước 2: bấm **Mở cài đặt để cấp quyền**, bật quyền cho Chi tiêu.']],
-      ['Sau khi bật', ['Khoản mới nằm ở **Khoản chờ ghi** trong Sổ chi. Bạn bấm **Ghi** thì mới vào sổ.', 'Tiền vào, quảng cáo và giao dịch không thành công được bỏ qua. Mã OTP không được lưu.', 'Nạp hoặc rút ví có dòng nhắc riêng, vì thường không phải khoản chi. Đúng vậy thì bấm **Bỏ qua**.']],
+      ['Sau khi bật', ['Khoản mới nằm ở **Khoản chờ ghi** trong Sổ chi. Bạn bấm **Ghi** thì mới vào sổ.', 'App cố gắng bỏ qua tiền vào, quảng cáo, giao dịch không thành công và tin nhắn mã OTP. Thấy khoản lạ thì bấm **Bỏ qua**.', 'Nạp hoặc rút ví có dòng nhắc riêng, vì thường không phải khoản chi. Đúng vậy thì bấm **Bỏ qua**.']],
       ['Không nhận được thông báo', ['Mở **Không bật được, hoặc không nhận được thông báo?** ngay trong trang đó.', 'Làm theo các bước, nhất là trên máy Xiaomi.']],
-    ]] : ['Dán thông báo', 'Điền nhanh từ tin MoMo, ngân hàng', SIGNS.read, [
-      ['Điền từ một thông báo', ['Sao chép nội dung thông báo hoặc tin nhắn của MoMo, ngân hàng.', 'Vào **Cài đặt** > **Dán thông báo**, dán vào ô.', 'Bấm **Điền vào khoản chi**, xem lại rồi bấm **Lưu**.'], 'Tiền vào không phải khoản chi nên app không điền.'],
     ]],
-    ['Hiển thị', 'Màu, sáng tối, cỡ chữ', SIGNS.theme, [
-      ['Đổi màu, sáng tối', ['Vào **Cài đặt**, bấm **Màu chủ đạo** để chọn màu.', 'Bấm **Giao diện** để chọn Sáng, Tối hoặc Theo máy.']],
+    ['Đọc ảnh giao dịch', 'Ghi từ ảnh lịch sử MoMo, ngân hàng', SIGNS.read, [
+      ['Đọc từ ảnh chụp màn hình', ['Mở lịch sử giao dịch trong MoMo hoặc app ngân hàng rồi chụp màn hình.', 'Mở app này, bấm **+** > **Đọc từ ảnh giao dịch**, hoặc vào **Cài đặt** > **Đọc ảnh giao dịch**.', android ? 'Bấm **Chọn ảnh**, chọn một hoặc nhiều ảnh, mỗi lần tối đa 10 ảnh.' : 'Bấm **Chọn ảnh**. Nếu đã sao chép ảnh thì bấm **Dán**.', 'Các khoản chi hiện ra ở **Khoản chờ ghi**. Xem lại số tiền, rồi bấm **Ghi** từng khoản hoặc ghi cả loạt.', 'Trong lúc chờ, bạn đóng trang này vẫn được. App đọc xong thì báo.'], android ? 'Ảnh được đọc ngay trong máy, không cần mạng.' : 'Lần đầu cần có mạng để tải bộ đọc chữ, khoảng 5 MB. Sau đó không cần mạng nữa.'],
+      ['App lấy và bỏ gì', ['Tiền vào và giao dịch thất bại được bỏ qua.', 'Khoản nào không đọc được số tiền thì app báo có mấy khoản, bạn mở lại ảnh để ghi tay.', 'Ảnh ghi "Hôm nay", "Hôm qua" thì nên đọc ngay trong ngày chụp, để app tính đúng ngày.', 'Giao dịch đã đọc ở ảnh trước thì không thêm lần nữa, nên các ảnh chụp có phần trùng nhau cũng không sao.', 'App nhớ mục chi và tên bạn đã ghi cho từng nơi. Lần sau gặp lại nơi đó thì điền sẵn.', 'Khoản nạp tiền vào ví MoMo, ZaloPay có dòng nhắc riêng. Nếu đúng là nạp ví thì bấm **Bỏ qua**.', 'Ngân hàng hay rút gọn nội dung trong danh sách, nên có khoản chỉ hiện tên là **Chuyển khoản** hoặc tên nơi bán bị cụt. Hãy sửa tên trước khi ghi.', 'Khoản chưa đọc chắc có dòng nhắc riêng và không được ghi cùng lượt.', 'Muốn lấy lại khoản đã ghi hoặc đã bỏ qua thì đọc lại riêng ảnh đó, rồi bấm **Đưa lại ... khoản đó**.', 'App có thể đọc sai vài chữ hoặc số, nên hãy so với ảnh trước khi ghi.'], '', true],
+      ['Điền từ một tin nhắn', ['Sao chép tin nhắn của ngân hàng.', 'Vào **Cài đặt** > **Đọc ảnh giao dịch**, dán vào ô **Dán nội dung thông báo vào đây**.', 'Bấm **Điền vào khoản chi**. App lấy ngày ghi trong tin nhắn, không có thì lấy hôm nay.', 'Xem lại số tiền và ngày rồi bấm **Lưu**.']],
+    ]],
+    ['Hiển thị', 'Màu, hình nền, sáng tối, cỡ chữ', SIGNS.theme, [
+      ['Đổi màu, hình nền, sáng tối', ['Vào **Cài đặt**, bấm **Màu và hình nền**.', 'Chọn màu ở phần **Màu chủ đạo**, chọn hình ở phần **Hình nền**. Muốn bỏ hình nền thì bấm **Không có**.', 'Bấm **Giao diện** để chọn Sáng, Tối hoặc Theo máy.']],
       ['Đổi cỡ chữ', ['Bấm **Cỡ chữ**, chọn Vừa hoặc Lớn.']],
       ['Số tiền tối đa', ['Đây là mức lớn nhất một ô số tiền nhận được, giúp tránh gõ thừa số 0.', 'Bấm **Số tiền tối đa** để chọn Trăm triệu, Tỷ hoặc Chục tỷ.']],
     ]],
@@ -106,14 +109,14 @@ function helpParts() {
       ['Quên mã PIN', ['Ở màn hình khóa, bấm **Quên mã PIN?**', 'Trả lời câu hỏi, gõ có dấu hay không dấu đều được, rồi đặt mã mới.'], 'Quên cả câu trả lời thì phải cài lại app và khôi phục từ file sao lưu.'],
     ]],
     ['Sao lưu và Excel', 'Giữ dữ liệu, đổi máy, nhập và xuất file', SIGNS.save, [
-      ['Sao lưu', ['Vào **Cài đặt** > **Sao lưu**.', 'Lưu file ở nơi ngoài điện thoại, ví dụ Google Drive.'], 'Dữ liệu chỉ nằm trong điện thoại này. Mất máy hoặc gỡ app mà chưa sao lưu thì không lấy lại được.'],
+      ['Sao lưu', ['Vào **Cài đặt** > **Sao lưu**.', 'Lưu file ở nơi ngoài điện thoại, ví dụ Google Drive.'], 'Dữ liệu chỉ nằm trong điện thoại này. Mất máy hoặc gỡ app mà chưa sao lưu thì không lấy lại được. File sao lưu không có các khoản đọc từ ảnh còn đang chờ, nên hãy ghi hết trước khi đổi máy.'],
       ['Khôi phục, chuyển sang máy mới', ['Đưa file sao lưu sang máy mới và cài app.', 'Vào **Cài đặt** > **Khôi phục**, chọn file đó.', 'Xem số khoản trong file, rồi bấm **Thay dữ liệu**.', ...(android ? ['Máy hỏi quyền thông báo thì bấm Cho phép, để lịch hẹn và khoản cố định báo đúng giờ.'] : [])], 'Khôi phục thay hết dữ liệu đang có trong app.'],
       ['Khôi phục nhầm', ['Vào **Cài đặt** > **Hoàn tác khôi phục**. Dòng này còn trong 30 ngày sau khi khôi phục.'], 'Những gì ghi sau lần khôi phục đó sẽ mất.'],
       ['Lấy lại thứ vừa xóa', ['Vào **Cài đặt** > **Vừa xóa**.', 'Bấm **Lấy lại** cạnh khoản chi, hóa đơn, lịch hẹn, khoản cố định hoặc chuyến đi cần lấy.'], 'App giữ 7 ngày sau khi xóa. File sao lưu không có phần này.'],
       ['Xuất ra Excel hoặc CSV', ['Vào **Cài đặt** > **Xuất dữ liệu**.', 'Chọn **Cả app (Excel)**, hoặc chọn một phần để ra file CSV.'], 'File Excel không có ảnh hóa đơn. Muốn giữ cả ảnh thì dùng Sao lưu.'],
-      ['Nhập từ Excel', ['Chuẩn bị file có các cột Ngày, Mục chi và Số tiền, hoặc dùng file do app xuất ra.', 'Vào **Cài đặt** > **Nhập từ Excel**, chọn file.', 'Xem số khoản sẽ nhập rồi bấm **Nhập**. Khoản đã có trong sổ được bỏ qua.'], 'Khác với Khôi phục, nhập từ Excel chỉ thêm vào, không xóa dữ liệu cũ.'],
+      ['Nhập từ Excel', ['Chuẩn bị file có các cột Ngày, Mục chi và Số tiền, hoặc dùng file do app xuất ra.', 'Vào **Cài đặt** > **Nhập từ Excel**, chọn file.', 'Xem số khoản sẽ nhập rồi bấm **Nhập**. Khoản đã có trong sổ được bỏ qua.'], 'Khác với Khôi phục, nhập từ Excel chỉ thêm vào, không xóa dữ liệu cũ. Nhập nhầm thì vào **Cài đặt** > **Hoàn tác nhập Excel** trong 30 ngày.'],
     ]],
-  ];
+  ].filter(Boolean);
 }
 const helpText = s => s.split('**').map((t, i) => i % 2 ? h('b', {}, t) : t);
 function openHelp() {

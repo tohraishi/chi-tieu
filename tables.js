@@ -7,11 +7,12 @@ const YES = 'Có', NO = 'Không', LENT = 'Tôi trả trước', OWED = 'Bạn b�
 // Ngày và giờ trong bảng, để Excel hiểu là ngày chứ không phải chữ. Chuỗi rỗng thì để ô trống.
 const dated = date => date ? {date} : '';
 const oldestFirst = list => [...list].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+// Số 0 nghĩa là chưa đặt thì để trống, đọc lại vẫn là 0.
 const TABLES = {
   'Khoản chi': {head: ['Ngày', 'Mô tả', 'Mục chi', 'Số tiền (đ)', 'Phương thức', 'Tính chất', 'Ghi chú', 'Đã được hoàn (đ)'], widths: [12, 30, 22, 15, 15, 12, 30, 17],
     rows: s => oldestFirst(s.expenses).map(e => [dated(e.date), e.description, e.category, e.amount, e.method, e.kind, e.note, e.refund || ''])},
   'Ngân sách': {head: ['Mục chi', 'Nhóm', 'Ngân sách (đ)', 'Kỳ', 'Đang ẩn'], widths: [22, 20, 16, 12, 10],
-    top: s => [['Thu nhập tháng:', s.income]], rows: s => s.categories.map(c => [c.name, c.group, c.budget, PERIODS[c.period].name, c.hidden ? YES : NO])},
+    top: s => [['Thu nhập tháng:', s.income]], rows: s => s.categories.map(c => [c.name, c.group, c.budget || '', PERIODS[c.period].name, c.hidden ? YES : NO])},
   // Mức đã đổi: các tháng tới hết tháng ghi ở đây vẫn tính theo mức cũ.
   'Ngân sách trước đây': {head: ['Loại', 'Tên mục', 'Đến hết tháng', 'Mức cũ (đ)', 'Tính theo kỳ'], widths: [14, 22, 15, 16, 14],
     rows: s => [...(s.incomePast || []).map(p => [INCOME, '', monthCell(p.until), p.income, '']), ...s.categories.flatMap(c => (c.past || []).map(p => [BUDGET, c.name, monthCell(p.until), p.budget, PERIODS[p.period].name]))]},
@@ -19,21 +20,21 @@ const TABLES = {
     rows: s => [...(s.extras || [])].sort((a, b) => a.month.localeCompare(b.month) || a.id - b.id).map(x => [x.title, monthCell(x.month), x.amount])},
   // Mỗi người một dòng; các dòng cùng số hóa đơn là một hóa đơn.
   'Chia tiền': {head: ['Hóa đơn số', 'Ngày', 'Tên hóa đơn', 'Mục chi', 'Tổng hóa đơn (đ)', 'Phương thức', 'Ai trả trước', 'Bạn bè', 'Phần chia (đ)', 'Đã trả ngày', 'Có trong sổ chi', 'Hóa đơn được hoàn (đ)'], widths: [11, 12, 26, 20, 17, 15, 16, 16, 15, 13, 15, 20], added: 1,
-    rows: s => oldestFirst(s.bills).flatMap((b, i) => b.shares.map(x => [i + 1, dated(b.date), b.title, b.category, b.total, b.method, b.owe ? OWED : LENT, x.person, x.amount, dated(x.paidOn), b.expenseId ? YES : NO, b.refund || '']))},
+    rows: s => oldestFirst(s.bills).flatMap((b, i) => [...groupBy(b.shares, x => x.person).values()].flat().map(x => [i + 1, dated(b.date), b.title, b.category, b.total, b.method, b.owe ? OWED : LENT, x.person, x.amount, dated(x.paidOn), b.expenseId ? YES : NO, b.refund || '']))},
   'Nhắc nợ': {head: ['Bạn bè', 'Nhắc lúc', 'Lặp lại', 'Đã nhắc ngày'], widths: [18, 18, 12, 14],
-    rows: s => s.reminders.map(r => [r.person, dated(r.at), REPEATS[r.repeat], dated(r.sentOn)])},
+    rows: s => s.reminders.map(r => [r.person, dated(r.at), r.at ? REPEATS[r.repeat] : '', dated(r.sentOn)])},
   'Lịch hẹn': {head: ['Tên lịch hẹn', 'Giờ hẹn', 'Lặp lại', 'Báo trước (phút)', 'Dự kiến chi (đ)', 'Ghi chú', 'Đã ghi chi đến'], widths: [28, 18, 12, 16, 16, 30, 18],
-    rows: s => s.events.map(e => [e.title, dated(e.at), REPEATS[e.repeat], e.lead < 0 ? 'Không báo' : e.lead, e.plan, e.note, dated(handledTo(e))])},
+    rows: s => s.events.map(e => [e.title, dated(e.at), REPEATS[e.repeat], e.lead < 0 ? 'Không báo' : e.lead, e.plan || '', e.note, dated(handledTo(e))])},
   'Khoản cố định': {head: ['Tên khoản', 'Số tiền mỗi kỳ (đ)', 'Mục chi', 'Phương thức', 'Ngày trả', 'Đã ghi đến tháng', 'Kỳ trả', 'Tháng trả'], widths: [26, 21, 22, 15, 12, 17, 14, 11],
     // File xuất từ bản trước: hai cột mang tên cũ, và chưa có hai cột cuối.
     before: {'Số tiền mỗi kỳ (đ)': 'Số tiền mỗi tháng (đ)', 'Ngày trả': 'Ngày trả hằng tháng'}, added: 2,
-    rows: s => s.fixed.map(f => [f.title, f.amount, f.category, f.method, f.day, monthCell(f.done), EVERY[f.every], f.every > 1 ? f.month : ''])},
+    rows: s => s.fixed.map(f => [f.title, f.amount || '', f.category, f.method, f.day, monthCell(f.done), EVERY[f.every], f.every > 1 ? f.month : ''])},
   // Các dòng cùng số là một chuyến. Cột Loại cho biết dòng đó là gì.
   // Không đặt tên cột là Ngày: parseBook sẽ tưởng đây là bảng khoản chi.
   'Chuyến đi': {head: ['Chuyến số', 'Tên chuyến đi', 'Từ ngày', 'Đến ngày', 'Loại', 'Nội dung', 'Số tiền (đ)', 'Mục chi', 'Ngày đóng hoặc chi', 'Người chi', 'Tính cho'], widths: [10, 26, 12, 12, 13, 28, 15, 20, 12, 14, 24],
     rows: s => s.trips.flatMap((t, i) => {
       const line = (kind, text, amount = '', category = '', date = '', by = '', to = '') => [i + 1, t.title, dated(t.start), dated(t.end), kind, text, amount, category, dated(date), by, to];
-      return [line(t.closed ? TRIP.closed : TRIP.open, t.note), ...t.members.map(m => line(TRIP.member, m.name, m.expect || '', '', '', '', m === keeperOf(t) ? KEEPER : '')), ...t.plan.map(p => line(TRIP.plan, p.title, p.amount, p.category, '', nameIn(t, p.by), p.each ? EACH : ALL)),
+      return [line(t.closed ? TRIP.closed : TRIP.open, t.note), ...t.members.map(m => line(TRIP.member, m.name, m.expect < 0 ? 0 : m.expect || '', '', '', '', m === keeperOf(t) ? KEEPER : '')), ...t.plan.map(p => line(TRIP.plan, p.title, p.amount, p.category, '', nameIn(t, p.by), p.each ? EACH : ALL)),
         ...t.members.flatMap(m => m.pays.map(p => line(TRIP.pay, m.name, p.amount, '', p.date))),
         ...t.costs.map(c => line(TRIP.cost, c.title, c.amount, c.category, c.date, nameIn(t, c.by), c.who.length ? c.who.map(id => nameIn(t, id)).join('; ') : ALL))];
     })}
@@ -161,7 +162,9 @@ function parseTables(sheets) {
     const at = name => names.indexOf(name) + 1;
     // Dòng nhắc tới người không có trong chuyến thì bỏ, và báo là dòng sai.
     const keep = (rows, ok) => rows.filter(x => ok(x) || (bad++, false));
-    const members = names.map((name, i) => ({id: i + 1, me: name === ME, name, expect: Math.max(0, +(of('member').find(x => x.text === name) || {}).amount || 0), pays: []}));
+    // Ô để trống là chia đều, số 0 là không phải đóng.
+    const due = name => { const n = (of('member').find(x => x.text === name) || {}).amount; return n === 0 ? -1 : Math.max(0, +n || 0); };
+    const members = names.map((name, i) => ({id: i + 1, me: name === ME, name, expect: due(name), pays: []}));
     const payer = x => !x.by || x.by === FUND || at(x.by), byOf = x => !x.by || x.by === FUND ? 0 : at(x.by);
     const plan = keep(of('plan'), payer).map(x => ({id: ++id, title: x.text || x.category, category: x.category, amount: x.amount, each: x.to === EACH, by: byOf(x)})), used = new Set();
     keep(of('pay'), x => at(x.text)).forEach(x => members[at(x.text) - 1].pays.push({id: ++id, date: x.date, amount: x.amount}));

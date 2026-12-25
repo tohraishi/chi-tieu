@@ -5,7 +5,7 @@
 const monthOf = (back = 0) => { const d = new Date(); return isoDate(new Date(d.getFullYear(), d.getMonth() - back, 1)).slice(0, 7); };
 // Ngày phải trả trong tháng m; tháng không có ngày đó thì lấy ngày cuối tháng.
 const payDate = (m, day) => { const [y, n] = m.split('-').map(Number); return m + '-' + pad(Math.min(day, new Date(y, n, 0).getDate())); };
-const recorded = (f, m) => S.expenses.some(e => e.date.startsWith(m) && e.category === f.category && e.description === f.title);
+const recorded = (f, m) => S.expenses.some(e => (e.id !== f.spent || m <= f.done) && e.date.startsWith(m) && e.category === f.category && e.description === f.title);
 const EVERY = {1: 'Mỗi tháng', 3: 'Mỗi quý', 6: 'Mỗi 6 tháng', 12: 'Mỗi năm'};
 // Kỳ gần nhất không muộn hơn tháng m, và kỳ đầu tiên từ tháng m trở đi.
 const lastTurn = (f, m) => addMonths(m, -(((+m.slice(5) - f.month) % f.every + f.every) % f.every));
@@ -14,17 +14,18 @@ const turnMonths = (every, month) => Array.from({length: 12 / every}, (_, i) => 
 const everyText = f => f.every === 1 ? 'Ngày ' + pad(f.day) + ' hằng tháng' : f.every === 12 ? 'Ngày ' + pad(f.day) + '.' + pad(f.month) + ' hằng năm' : 'Ngày ' + pad(f.day) + ' các tháng ' + turnMonths(f.every, f.month);
 const monthlyFixed = list => Math.round(list.reduce((n, f) => n + f.amount / f.every, 0));
 // Khoản ghi tay với tên khác nhưng cùng mục chi và đúng số tiền trong tháng đó, và không phải của một khoản cố định khác.
-const lookalike = (f, m) => f.amount > 0 && S.expenses.find(e => e.date.startsWith(m) && e.category === f.category && grossOf(e) === f.amount && e.description !== f.title && !S.fixed.some(o => o.id !== f.id && o.title === e.description)) || undefined;
+const lookalike = (f, m) => f.amount > 0 && S.expenses.find(e => (e.id !== f.spent || m <= f.done) && e.date.startsWith(m) && e.category === f.category && grossOf(e) === f.amount && e.description !== f.title && !S.fixed.some(o => o.id !== f.id && o.title === e.description)) || undefined;
 // Ngày phải trả gần nhất mà chưa ghi, hoặc rỗng.
 function dueFixed(f) {
   let m = lastTurn(f, monthOf());
   if (payDate(m, f.day) > addDays(0)) m = addMonths(m, -f.every);
-  return m > f.done && !recorded(f, m) ? payDate(m, f.day) : '';
+  const old = (f.done ? [2, 1, 0] : [0]).map(n => addMonths(m, -n * f.every)).find(x => x > f.done && !recorded(f, x));
+  return old ? payDate(old, f.day) : '';
 }
 // Kỳ ghi được ngay lúc này: kỳ đã đến ngày, nếu không thì kỳ của tháng này; trả theo quý hoặc năm thì cả tháng sau. Hết thì rỗng.
 function payable(f) {
-  const due = dueFixed(f), m = nextTurn(f, monthOf());
-  return due ? due.slice(0, 7) : m > f.done && m <= monthOf(f.every > 1 ? -1 : 0) && !recorded(f, m) ? m : '';
+  const due = dueFixed(f), m = nextTurn(f, f.done >= monthOf() ? addMonths(f.done, 1) : monthOf());
+  return due ? due.slice(0, 7) : (m <= monthOf(f.every > 1 ? -1 : 0) || payDate(m, f.day) <= addDays(10)) && !recorded(f, m) ? m : '';
 }
 // Khoản cố định phải trả trong tháng này chưa ghi và chưa bỏ qua, kể cả chưa đến ngày: tiền phải giữ lại để trả.
 // Khoản đã ghi tay với tên khác thì coi là đã trả, để không trừ hai lần.
@@ -52,8 +53,10 @@ function recordFixed(f, date) {
   const id = saveFixedEntry(f, date);
   markFixed(f, date, 'Đã ghi ' + money(f.amount) + '.' + overWarning(f.category, date), id);
 }
+// Trả sớm trong 10 ngày trước ngày trả, nhưng rơi vào tháng trước.
+const early = (f, date) => f.amount > 0 && S.expenses.find(e => e.id !== f.spent && e.date < date.slice(0, 7) && e.date >= shift(date + ' 00:00', -10).slice(0, 10) && e.category === f.category && grossOf(e) === f.amount) || undefined;
 const fixedCard = ([f, date]) => {
-  const same = lookalike(f, date.slice(0, 7)), draft = () => fixedDraft([f, date]);
+  const same = lookalike(f, date.slice(0, 7)) || early(f, date), draft = () => fixedDraft([f, date]);
   return waitCard({mark: icon(f.category), title: f.title, about: EVERY[f.every] + ' · ' + (date === addDays(0) ? 'hôm nay' : shortDate(date)), amount: f.amount,
     hints: [same && [svg(WARN), 'Có thể đã ghi với tên ' + (same.description || same.category) + ', ngày ' + shortDate(same.date)]],
     open: draft, skip: () => markFixed(f, date, 'Đã bỏ qua ' + f.title + (f.every > 1 ? ' kỳ này.' : ' tháng này.')), go: () => f.amount ? recordFixed(f, date) : draft(), goText: f.amount ? 'Ghi' : 'Nhập số tiền'});
@@ -106,7 +109,7 @@ function openFixed(f, from) {
   $('xCalendar').style.display = f && !notify.supported ? '' : 'none';
   $('xCalendar').onclick = () => toCalendar(fixedCalendar(f));
   // Trả sớm: lưu những gì vừa sửa rồi mở form ghi khoản chi. Kỳ đã đến ngày mà chưa ghi thì ghi kỳ đó trước.
-  const now = f && payable(f), same = now && lookalike(f, now), dayText = d => d.slice(0, 4) === addDays(0).slice(0, 4) ? shortDate(d) : fullDate(d);
+  const now = f && payable(f), same = now && lookalike(f, now);
   $('xSpend').style.display = now && !same ? '' : 'none';
   $('xPaid').textContent = !f ? '' : same ? 'Có vẻ đã ghi với tên ' + (same.description || same.category) + ', ngày ' + shortDate(same.date) + '. Nếu là khoản khác thì bấm dấu + ở Sổ chi để ghi.'
     : now ? '' : f.every > 1 ? 'Kỳ tới: ngày ' + dayText(payDate(nextTurn(f, f.done >= monthOf() ? addMonths(f.done, 1) : monthOf()), f.day)) + '.' : recorded(f, monthOf()) ? 'Tháng này đã ghi vào sổ.' : '';
@@ -123,7 +126,7 @@ function openFixed(f, from) {
     if (!cat) throw new Error('Hãy chọn mục chi.');
     // Khoản mới, hoặc vừa đổi kỳ trả: ngày trả của kỳ này đã qua thì bắt đầu từ kỳ sau, vì kỳ này thường đã ghi rồi.
     const saved = {id: f ? f.id : 0, title, amount: amount.optional(), category: cat, method: $('xMethod').value, day, every, month, done: '', spent: f ? f.spent : 0}, moved = !f || f.every !== every || every > 1 && f.month !== month;
-    const turn = lastTurn(saved, monthOf()), passed = payDate(turn, day) < addDays(0), start = passed ? turn : addMonths(turn, -every);
+    const turn = lastTurn(saved, monthOf()), passed = payDate(turn, day) < addDays(0), start = passed && !(f && dueFixed(f).startsWith(turn)) ? turn : addMonths(turn, -every);
     saved.done = moved && !(f && f.done > start) ? start : f.done;
     call('saveFixed', saved);
     if (!notify.supported && (moved || f.day !== day)) setTimeout(() => offerCalendar(fixedCalendar(saved)));

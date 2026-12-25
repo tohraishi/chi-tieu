@@ -133,8 +133,8 @@ function newRows(rows, existing) {
 // Phần chia đều làm tròn xuống nghìn đồng; phần lẻ dồn cho mình, nếu mình không chia đều thì dồn cho người cuối.
 function splitBill(total, parts) {
   const auto = parts.filter(p => p.amount == null), rest = total - parts.reduce((s, p) => s + (p.amount || 0), 0);
-  if (rest < 0) return {error: 'Các phần đang cộng lại nhiều hơn hóa đơn ' + money(-rest) + '.'};
-  if (!auto.length) return rest ? {error: 'Còn ' + money(rest) + ' chưa chia cho ai.'} : {amounts: parts.map(p => p.amount)};
+  if (rest < 0) return {error: 'Các phần đang cộng lại nhiều hơn hóa đơn ' + plainMoney(-rest) + '.'};
+  if (!auto.length) return rest ? {error: 'Còn ' + plainMoney(rest) + ' chưa chia cho ai.'} : {amounts: parts.map(p => p.amount)};
   const raw = rest / auto.length, each = raw >= 1000 ? Math.floor(raw / 1000) * 1000 : Math.floor(raw);
   if (!each) return {error: 'Không còn tiền để chia cho những người chưa nhập số.'};
   const last = auto.find(p => p.me) || auto[auto.length - 1];

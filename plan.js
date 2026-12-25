@@ -4,6 +4,7 @@
 'use strict';
 const REPEATS = {'': 'Một lần', day: 'Mỗi ngày', week: 'Mỗi tuần', month: 'Mỗi tháng', year: 'Mỗi năm'}, REPEAT_DAYS = {day: 1, week: 7};
 const LEADS = [[0, 'Báo đúng giờ'], [30, 'Báo trước 30 phút'], [60, 'Báo trước 1 giờ'], [180, 'Báo trước 3 giờ'], [1440, 'Báo trước 1 ngày'], [-1, 'Không báo']];
+const leadText = n => (LEADS.find(x => x[0] === n) || [0, 'Báo trước ' + n + ' phút'])[1].toLowerCase();
 const stamp = d => isoDate(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 const nowText = () => stamp(new Date());
 // Dời một mốc giờ đi số ngày, số phút.
@@ -129,7 +130,8 @@ function openPlans() { if (!$('plans').open) { planMonth = planDay = ''; pastSho
 // Bấm vào một lần hẹn: đã qua và đã ghi chi thì chỉ xem lại, còn lại thì mở form sửa.
 function showPlan(e, when = e.when) {
   const paid = recordOf(e, when);
-  if (!paid) return openPlan(e);
+  $('planSeen').again = () => showPlan(e, when);
+  if (!paid) return openPlan(e.repeat && recordOf(e, e.when) ? {...e, when: nextTime(e.at, e.repeat, nowText())} : e, when);
   const line = (name, value, cls = '') => value && h('div', {}, h('dt', {}, name), h('dd', {className: cls}, value));
   $('sTitle').textContent = e.title;
   $('sBody').replaceChildren(h('dl', {className: 'recap'}, line('Ngày giờ', longDay(when.slice(0, 10)) + ' · ' + when.slice(11)), e.repeat && line('Lặp lại', REPEATS[e.repeat]), line('Ghi chú', e.note),
@@ -151,9 +153,9 @@ function openPlan(e, date) {
   optionField($('gRepeat'), 'Lặp lại', Object.entries(REPEATS), repeat, v => { repeat = v; repeatHint(); }); repeatHint();
   const plan = amountField('gPlan', e && e.plan, unitFor([e ? e.plan : 0]));
   // Đã ghi chi trước ngày hẹn thì không cho ghi lần nữa, để khỏi trùng.
-  const paid = e && paidFor(e, e.when);
-  $('gPlanNote').textContent = paid ? 'Đã ghi ' + plainMoney(paid.amount) + ' vào Sổ chi ngày ' + shortDate(paid.date) + '. Chi thêm thì sửa khoản đó trong Sổ chi.' : 'Qua ngày hẹn, app nhắc bạn sửa lại số thật rồi ghi vào sổ.';
-  $('gDelete').style.display = e ? '' : 'none'; $('gSpend').style.display = e && !paid ? '' : 'none';
+  const paid = e && paidFor(e, e.when), here = e && paidFor(e, date || e.when); // here: của lần vừa bấm
+  $('gPlanNote').textContent = here ? 'Đã ghi ' + plainMoney(here.amount) + ' vào Sổ chi ngày ' + shortDate(here.date) + '. Chi thêm thì sửa khoản đó trong Sổ chi.' : 'Qua ngày hẹn, app nhắc bạn sửa lại số thật rồi ghi vào sổ.';
+  $('gDelete').style.display = e ? '' : 'none'; $('gSpend').style.display = e && !here ? '' : 'none';
   $('gCalendar').style.display = e && !notify.supported ? '' : 'none';
   $('gCalendar').onclick = () => toCalendar({...e, at: e.when, day: +e.at.slice(8, 10)});
   // Lưu những gì vừa sửa trước, để khoản chi lấy đúng tên, số tiền, ngày và ghi chú đang thấy trên form.
@@ -161,7 +163,7 @@ function openPlan(e, date) {
     try { save(true); } catch (x) { $('plan').querySelector('.err').textContent = x.message; return; }
     $('plan').close(); $('plans').close(); reload();
     const {soon, past} = plans(), now = [...soon, ...past].find(x => x.id === e.id);
-    spend(now, gapsOf(now)[0] || now.when);
+    spend(now, date && happens(now, date.slice(0, 10)) ? date.slice(0, 10) + now.at.slice(10) : gapsOf(now)[0] || now.when);
   };
   $('gDelete').onclick = () => {
     let kept;
@@ -171,27 +173,27 @@ function openPlan(e, date) {
   };
   // spending: sắp mở form ghi khoản chi, nên chỉ hỏi thêm vào Lịch của iPhone khi giờ hẹn hay cách nhắc có đổi.
   const save = spending => {
-    const title = $('gTitle').value.trim(), at = $('gDate').value + ' ' + $('gTime').value, now = nowText();
+    const title = $('gTitle').value.trim(), at = $('gDate').value + ' ' + $('gTime').value, now = nowText(); let ahead = lead;
     if (!title) throw new Error('Hãy nhập tên lịch hẹn.');
     if (!$('gTime').value) throw new Error('Hãy chọn giờ.');
     // Lịch cũ chỉ sửa tên hay ghi chú thì không bắt đổi giờ.
     if (!e || at !== e.when || lead !== e.lead || repeat !== e.repeat) {
       if (!repeat && at <= now) throw new Error('Giờ này đã qua, hãy chọn giờ khác.');
-      if (!repeat && lead > 0 && shift(at, 0, -lead) <= now) throw new Error('Đã quá lúc cần báo trước, hãy chọn thời gian báo ngắn hơn.');
+      if (!repeat && lead > 0 && shift(at, 0, -lead) <= now) ahead = Math.max(0, ...LEADS.map(([n]) => n).filter(n => n < lead && shift(at, 0, -n) > now));
     }
     // Lịch lặp lại không đổi giờ thì giữ mốc cũ, để lần vừa qua chưa ghi chi tiêu không bị mất.
     // Lịch tháng và năm chỉ đổi giờ cũng giữ ngày gốc, để lịch ngày 31 không thành ngày 28.
-    const keep = e && (at === e.when || !REPEAT_DAYS[repeat] && repeat && repeat === e.repeat && at.slice(0, 10) === e.when.slice(0, 10));
+    const keep = e && repeat === e.repeat && at.slice(0, 10) === e.when.slice(0, 10);
     // Đã trả trước mà dời ngày thì khoản chi đi theo ngày mới.
     const log = {...(e && e.log)};
     if (paid) { delete log[e.when.slice(0, 10)]; log[at.slice(0, 10)] = paid.id; }
     // Lịch lặp lại vừa có thêm dự kiến chi thì chỉ hỏi từ lần gần nhất.
     const first = keep ? e.at.slice(0, 10) + at.slice(10) : at, n = e && repeat && !(e.plan > 0) && plan.optional() > 0 ? turns(first, repeat, addDays(-1) + ' 23:59') : 0, floor = n > 0 ? turn(first, repeat, n - 1) : '';
-    const saved = {id: e ? e.id : 0, title, at: keep ? e.at.slice(0, 10) + at.slice(10) : at, repeat, lead, note: $('gNote').value, plan: plan.optional(), done: !e ? '' : [keep && e.done ? e.done.slice(0, 10) + at.slice(10) : e.done, floor].sort().pop(), spent: e && e.spent || 0, log};
+    const saved = {id: e ? e.id : 0, title, at: keep ? e.at.slice(0, 10) + at.slice(10) : at, repeat, lead: ahead, note: $('gNote').value, plan: plan.optional(), done: !e ? '' : [keep && e.done ? e.done.slice(0, 10) + at.slice(10) : e.done, floor].sort().pop(), spent: e && e.spent || 0, log};
     call('saveEvent', saved);
-    const same = e && at === e.when && lead === e.lead && repeat === e.repeat && (spending || saved.plan > 0 === e.plan > 0);
-    if (!notify.supported && (lead >= 0 || saved.plan > 0) && !same) setTimeout(() => offerCalendar({...saved, at, day: +saved.at.slice(8, 10)}));
-    return 'Đã lưu lịch hẹn ' + whenText(at) + '.';
+    const same = e && at === e.when && ahead === e.lead && repeat === e.repeat && (spending || saved.plan > 0 === e.plan > 0);
+    if (!notify.supported && (ahead >= 0 || saved.plan > 0) && !same) setTimeout(() => offerCalendar({...saved, at, day: +saved.at.slice(8, 10)}));
+    return 'Đã lưu lịch hẹn ' + whenText(at) + '.' + (ahead !== lead ? ' Không kịp ' + leadText(lead) + ' nên app ' + leadText(ahead) + '.' : '');
   };
   submit('plan', () => save(false));
   if (!e) $('gTitle').focus(); else document.activeElement.blur();
@@ -211,20 +213,20 @@ function banner(title, text, open) {
   close(); clearTimeout(bannerTimer);
   b.querySelector('b').textContent = title; b.querySelector('small').textContent = text;
   b.onclick = () => { close(); if (open) onAlert(open); };
-  ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(b);
-  if (b.showPopover) b.showPopover();
-  b.classList.add('on'); bannerTimer = setTimeout(close, 10000);
+  dock(b); b.classList.add('on'); bannerTimer = setTimeout(close, 10000);
 }
 let alerted = nowText();
+// Khung này nằm ngay trên màn hình, nên đang ẩn số tiền hoặc đang khóa app thì cũng không ghi số.
+const bannerMoney = (before, n) => veiled || onPin ? '' : alertMoney(before, n);
 function checkAlerts() {
   const now = nowText(), due = [];
   // late: báo sau giờ hẹn bao nhiêu phút, số âm là báo trước. Tính từ đúng lần hẹn, vì dời ngày rồi mới lặp thì lịch cuối tháng sẽ lệch.
   const add = (at, repeat, late, make) => { const last = lastTime(at, repeat, shift(now, 0, -late)); if (last && shift(last, 0, late) > alerted) due.push(make(last)); };
   S.events.filter(e => e.lead >= 0).forEach(e => add(e.at, e.repeat, -e.lead, last => [e.title, whenText(last) + (e.note ? '. ' + e.note : ''), 'event:' + e.id]));
   // Sáng hôm sau ngày hẹn thì hỏi đã chi bao nhiêu.
-  S.events.filter(e => e.plan > 0).forEach(e => { if (gapsOf(e)[0] === lastTime(e.at, e.repeat, addDays(-1) + ' 23:59')) add(e.at.slice(0, 10) + ' 00:00', e.repeat, 33 * 60, () => [e.title + ': đã chi bao nhiêu?', alertMoney('Dự kiến ', e.plan) + 'Bấm để sửa số thật và ghi vào sổ.', 'spend:' + e.id]); });
-  friends().filter(f => f.open.length).forEach(f => { const r = reminderOf(f.name); if (r.at) add(r.at, r.repeat, 0, () => ['Nhắc ' + f.name + ' trả tiền', alertMoney('Còn thiếu bạn ', sum(f.open)) + 'Bấm để gửi lời nhắc.', 'debt:' + f.name]); });
-  S.fixed.forEach(f => { const date = dueFixed(f), at = date + ' 09:00'; if (date && at > alerted && at <= now) due.push(['Đến ngày trả ' + f.title, alertMoney('', f.amount) + 'Bấm để ghi vào sổ.', 'fixed:' + f.id]); });
+  S.events.filter(e => e.plan > 0).forEach(e => { if (gapsOf(e)[0] === lastTime(e.at, e.repeat, addDays(-1) + ' 23:59')) add(e.at.slice(0, 10) + ' 00:00', e.repeat, 33 * 60, () => [e.title + ': đã chi bao nhiêu?', bannerMoney('Dự kiến ', e.plan) + 'Bấm để sửa số thật và ghi vào sổ.', 'spend:' + e.id]); });
+  friends().filter(f => f.open.length).forEach(f => { const r = reminderOf(f.name); if (r.at) add(r.at, r.repeat, 0, () => ['Nhắc ' + f.name + ' trả tiền', bannerMoney('Còn thiếu bạn ', sum(f.open)) + 'Bấm để gửi lời nhắc.', 'debt:' + f.name]); });
+  S.fixed.forEach(f => { const date = dueFixed(f), at = date + ' 09:00'; if (date && at > alerted && at <= now) due.push(['Đến ngày trả ' + f.title, bannerMoney('', f.amount) + 'Bấm để ghi vào sổ.', 'fixed:' + f.id]); });
   alerted = now;
   due.forEach(([title, text, open], i) => setTimeout(() => banner(title, text, open), i * 4000));
 }

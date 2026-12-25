@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#eef5f1">
 <meta name="mobile-web-app-capable" content="yes">
@@ -29,6 +29,7 @@
 <dialog id="entry" class="full" aria-labelledby="entryTitle"><form novalidate>
   <header><h2 id="entryTitle"></h2></header>
   <div class="body">
+    <button type="button" id="eScan" class="line wide">Đọc từ ảnh giao dịch</button>
     <label class="f"><span>Mô tả</span><input id="eDesc" maxlength="40" autocomplete="off" placeholder="Ví dụ: Bún bò" enterkeyhint="next"></label>
     <div id="ePast" class="past" role="group" aria-label="Khoản đã ghi trước"></div>
     <div class="money"><label for="eAmount">Số tiền</label>
@@ -68,7 +69,8 @@
       <div class="add"><input id="bName" maxlength="20" autocomplete="off" placeholder="Tên bạn" aria-label="Tên bạn" enterkeyhint="enter"><button type="button" id="bAdd" class="line">Thêm</button></div>
       <div id="bFriends" class="chips"></div></fieldset>
     <fieldset><legend>Mục chi và sổ chi</legend><div class="meta"><button type="button" id="bCat" class="pick wide"></button></div>
-      <label class="check"><input type="checkbox" id="bLog"><span id="bLogText"></span></label></fieldset>
+      <label class="check"><input type="checkbox" id="bLog"><span id="bLogText"></span></label>
+      <label class="check" id="bTwinRow" hidden><input type="checkbox" id="bTwin"><span></span></label></fieldset>
     <details id="bMore"><summary><span>Thêm chi tiết<small></small></span><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
       <div class="meta"><button type="button" id="bDate" class="pick"></button><button type="button" id="bMethod" class="pick drop"></button></div>
       <fieldset><legend>Ảnh hóa đơn</legend><div id="bPhotos" class="photos"></div>
@@ -110,7 +112,8 @@
     <fieldset id="iPlan"><legend>Tính cho</legend><div id="iEach" class="seg two" role="group" aria-label="Số tiền này tính cho"></div></fieldset>
     <fieldset><legend>Mục chi và người chi</legend><div class="meta"><button type="button" id="iCat" class="pick wide"></button><button type="button" id="iBy" class="pick wide drop keeper"></button></div></fieldset>
     <div id="iCost"><fieldset><legend>Ngày chi</legend><div class="meta"><button type="button" id="iDate" class="pick wide"></button></div></fieldset>
-      <fieldset><legend>Chia cho</legend><div id="iWho" class="chips"></div></fieldset></div>
+      <fieldset><legend>Chia cho</legend><div id="iWho" class="chips"></div></fieldset>
+      <label class="check" id="iTwinRow" hidden><input type="checkbox" id="iTwin"><span></span></label></div>
     <button type="button" id="iDelete" class="text bad">Xóa khoản này</button>
   </div>
   <footer><p class="err" role="alert"></p><div class="pair"><button class="primary">Lưu</button><button type="button" class="line" data-close>Đóng</button></div></footer>
@@ -123,6 +126,7 @@
       <div class="amt"><input id="mExpect" inputmode="decimal" autocomplete="off" placeholder="Chia đều" enterkeyhint="done"><button type="button" id="mExpectUnit" class="unit drop"></button></div></div>
     <p id="mExpectHint" class="hint bad" aria-live="polite"></p>
     <p id="mAuto" class="hint"></p>
+    <label class="check" id="mAllRow" hidden><input type="checkbox" id="mAll"><span></span></label>
     <fieldset id="mPays"><legend>Đã đóng quỹ</legend><div id="mList" class="panel"></div>
     <div class="money"><label for="mPay">Ghi thêm lần đóng</label>
       <div class="amt"><input id="mPay" inputmode="decimal" autocomplete="off" placeholder="Số tiền" enterkeyhint="done"><button type="button" id="mPayUnit" class="unit drop"></button></div></div>
@@ -165,7 +169,7 @@
   <label class="f"><span>Tên mục chi</span><input id="cName" maxlength="30" autocomplete="off"></label>
   <div class="f"><span>Nhóm</span><button type="button" id="cGroup" class="box drop"></button></div>
   <div class="money"><label for="cBudget">Ngân sách</label>
-    <div class="amt"><input id="cBudget" inputmode="decimal" autocomplete="off" placeholder="Bỏ trống nếu không đặt"><button type="button" id="cBudgetUnit" class="unit drop"></button></div></div>
+    <div class="amt"><input id="cBudget" inputmode="decimal" autocomplete="off" placeholder="Chưa đặt"><button type="button" id="cBudgetUnit" class="unit drop"></button></div></div>
   <div id="cPeriod" class="seg three" role="group" aria-label="Kỳ của ngân sách"></div>
   <div id="cPastRow"><label class="check"><input type="checkbox" id="cPast"><span>Đổi cả các tháng trước</span></label><p class="hint">Không chọn thì mức mới tính từ tháng này, các tháng trước giữ mức cũ.</p></div>
   <p id="cBudgetHint" class="hint bad"></p><p class="err" role="alert"></p>
@@ -259,6 +263,12 @@
         <ol class="hint"><li>Nếu máy báo Cài đặt bị hạn chế: mở Thông tin ứng dụng, bấm dấu ba chấm ở góc trên, chọn Cho phép cài đặt bị hạn chế, rồi cấp quyền lại.</li><li>Trên Xiaomi: trong Thông tin ứng dụng, bật Tự khởi chạy và đặt Tiết kiệm pin thành Không hạn chế.</li></ol>
         <button type="button" class="line wide" id="wInfo">Mở Thông tin ứng dụng</button></details></div>
     </div>
+    <div id="wScan">
+      <p class="hint">Mở lịch sử giao dịch trong MoMo hoặc app ngân hàng, chụp màn hình, rồi đưa ảnh vào đây. Đưa nhiều ảnh cùng lúc cũng được.</p>
+      <div class="two"><button type="button" class="primary wide" id="wShots">Chọn ảnh</button><button type="button" class="line" id="wClip">Dán</button></div>
+      <p id="wScanning" class="hint" role="status"></p><button type="button" class="line wide" id="wAgain" hidden></button>
+      <p class="hint">Ảnh được đọc ngay trong máy, không gửi đi đâu và không được lưu lại.</p>
+    </div>
     <div id="wPaste">
     <label class="f"><span>Dán nội dung thông báo vào đây</span><textarea id="wText" rows="4" maxlength="2000" autocomplete="off"></textarea></label>
     <p id="wRead" class="hint" aria-live="polite"></p>
@@ -286,7 +296,7 @@
     <fieldset><legend>Ngày giờ và nhắc</legend><div class="meta"><button type="button" id="gDate" class="pick"></button><label class="pick time"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.5l3 2"/></svg><input type="time" id="gTime" aria-label="Giờ hẹn"></label><button type="button" id="gLead" class="pick drop"></button><button type="button" id="gRepeat" class="pick drop"></button></div></fieldset>
     <p id="gRepeatHint" class="hint"></p>
     <div class="money"><label for="gPlan">Dự kiến chi</label>
-      <div class="amt"><input id="gPlan" inputmode="decimal" autocomplete="off" placeholder="Bỏ trống nếu không có" aria-describedby="gPlanNote"><button type="button" id="gPlanUnit" class="unit drop"></button></div></div>
+      <div class="amt"><input id="gPlan" inputmode="decimal" autocomplete="off" placeholder="Không có" aria-describedby="gPlanNote"><button type="button" id="gPlanUnit" class="unit drop"></button></div></div>
     <p id="gPlanHint" class="hint bad"></p><p id="gPlanNote" class="hint">Qua ngày hẹn, app nhắc bạn sửa lại số thật rồi ghi vào sổ.</p>
     <label class="f"><span>Ghi chú</span><input id="gNote" maxlength="100" autocomplete="off" placeholder="Địa điểm, đi với ai"></label>
     <button type="button" id="gCalendar" class="line wide">Thêm vào Lịch của iPhone</button>
@@ -301,6 +311,11 @@
   <div class="acts"><button type="button" class="line" data-close>Đóng</button></div>
 </form></dialog>
 
+<dialog id="looks" class="full" aria-labelledby="lHead"><form method="dialog" novalidate>
+  <header><h2 id="lHead">Màu và hình nền</h2></header>
+  <div class="body"><h3>Màu chủ đạo</h3><div id="lTints" class="looks"></div><h3>Hình nền</h3><div id="lArts" class="looks"></div></div>
+  <footer><button type="button" class="line wide" data-close>Đóng</button></footer>
+</form></dialog>
 <dialog id="help" class="full" aria-labelledby="hHead"><form method="dialog" novalidate>
   <header><h2 id="hHead">Hướng dẫn sử dụng</h2></header>
   <div class="body" id="helpList"></div>
@@ -329,7 +344,7 @@
   <div class="body">
     <label class="f"><span>Tên khoản</span><input id="xName" maxlength="40" autocomplete="off" placeholder="Ví dụ: Tiền phòng" enterkeyhint="next"></label>
     <div class="money"><label for="xAmount">Số tiền</label>
-      <div class="amt"><input id="xAmount" inputmode="decimal" autocomplete="off" placeholder="Bỏ trống nếu tùy kỳ"><button type="button" id="xAmountUnit" class="unit drop"></button></div></div>
+      <div class="amt"><input id="xAmount" inputmode="decimal" autocomplete="off" placeholder="Tùy từng kỳ"><button type="button" id="xAmountUnit" class="unit drop"></button></div></div>
     <p id="xAmountHint" class="hint bad"></p>
     <fieldset><legend>Mục chi</legend><div class="meta"><button type="button" id="xCat" class="pick wide"></button></div></fieldset>
     <fieldset><legend>Kỳ trả và cách trả</legend><div class="meta"><button type="button" id="xEvery" class="pick drop"></button><button type="button" id="xDay" class="pick drop"></button><button type="button" id="xMonth" class="pick drop"></button><button type="button" id="xMethod" class="pick drop"></button></div></fieldset>

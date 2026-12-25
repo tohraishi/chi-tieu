@@ -52,16 +52,18 @@ async function readXlsx(buffer) {
     const id = [...s.attributes].find(a => a.localName === 'id' && a.prefix).value, t = targets.get(id);
     const doc = await xml(t.startsWith('/') ? t.slice(1) : 'xl/' + t);
     if (!doc) continue;
-    const rows = [];
-    for (const c of tags(doc, 'c')) {
-      const [, col, row] = c.getAttribute('r').match(/^([A-Z]+)(\d+)$/), type = c.getAttribute('t');
+    const rows = [], place = ref => { const [, col, row] = ref.match(/^([A-Z]+)(\d+)$/); return [[...col].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1, +row]; };
+    let row = 0, x = -1;
+    for (const line of tags(doc, 'row')) { row = +line.getAttribute('r') || row + 1; x = -1; for (const c of tags(line, 'c')) {
+      const ref = c.getAttribute('r'), type = c.getAttribute('t'); x = ref ? place(ref)[0] : x + 1;
       const v = tags(c, 'v')[0];
       const value = type === 'inlineStr' ? text(c) : !v ? '' : type === 's' ? shared[+v.textContent] : type === 'str' || type === 'e' ? v.textContent : +v.textContent;
       if (value === '') continue;
-      const x = [...col].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
       (rows[row - 1] ||= [])[x] = value;
-    }
-    out.push({name: s.getAttribute('name'), rows});
+    } }
+    // Ô gộp: chỉ ghi lại vùng, phần đọc khoản chi tự điền cho cột ngày.
+    const merges = tags(doc, 'mergeCell').map(m => m.getAttribute('ref').split(':').map(place)).filter(m => m.length === 2);
+    out.push({name: s.getAttribute('name'), rows, merges, hidden: /hidden/i.test(s.getAttribute('state') || '')});
   }
   return out;
 }
@@ -71,9 +73,9 @@ const clean = v => v == null ? '' : String(v).normalize('NFC').trim();
 // File cũ của app ghi ngày bằng dấu gạch chéo, file mới ghi bằng dấu chấm; nhận cả hai.
 function cellDate(v) {
   if (typeof v === 'number' && v > 20000 && v < 80000) return new Date((Math.floor(v) - 25569) * 864e5).toISOString().slice(0, 10);
-  const m = clean(v).match(/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/);
+  const iso = clean(v).match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/), m = iso ? [0, iso[3], 0, iso[2], iso[1]] : clean(v).match(/^(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?:\s.*)?$/);
   if (!m) return null;
-  const s = m[4] + '-' + pad(m[3]) + '-' + pad(m[1]), d = new Date(s + 'T00:00:00Z');
+  const s = m[4].padStart(4, '20') + '-' + pad(m[3]) + '-' + pad(m[1]), d = new Date(s + 'T00:00:00Z');
   return !isNaN(d) && d.toISOString().slice(0, 10) === s ? s : null;
 }
 
@@ -81,28 +83,42 @@ function cellDate(v) {
 function findTable(sheets, ...needed) {
   for (const s of sheets) for (let i = 0; i < Math.min(s.rows.length, 15); i++) {
     const head = Array.from(s.rows[i] || [], clean), at = needed.map(re => head.findIndex(h => re.test(h)));
-    if (at.every(x => x >= 0)) return {rows: s.rows.slice(i + 1), head, col: re => head.findIndex(h => re.test(h))};
+    if (at.every(x => x >= 0)) return {rows: s.rows.slice(i + 1), sheet: s, from: i + 1, head, col: re => head.findIndex(h => re.test(h))};
   }
   return null;
 }
 
+// Số tiền gõ thành chữ: 65.000, 65,000, 65.000 đ, 65.000,00, 65k, 1,5 triệu. Không hiểu được thì trả về nguyên chữ.
+function cellAmount(v) {
+  if (typeof v !== 'string') return v;
+  let s = clean(v).toLowerCase().replace(/\s|vnđ|vnd|đồng|₫/g, '').replace(/đ$/, '');
+  const unit = (s.match(/(k|nghìn|ngàn|tr|triệu)$/) || [''])[0], times = !unit ? 1 : /^[kn]/.test(unit) ? 1e3 : 1e6;
+  s = s.slice(0, s.length - unit.length);
+  // Dấu ngăn nhóm ba số và dấu của phần lẻ phải khác nhau; phần lẻ của đồng thì bỏ.
+  const m = s.match(/^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)(?:([.,])\d{1,2})?$/);
+  const n = /^\d+$/.test(s) ? +s : m && m[2] !== m[3] ? +m[1].replace(/[.,]/g, '') : (unit ? /^\d+[.,]\d{1,2}$/ : /^\d{4,}[.,]\d{1,2}$/).test(s) ? +s.replace(',', '.') : NaN;
+  return isNaN(n) ? v : Math.round(n * times);
+}
 function parseBook(sheets) {
-  const t = findTable(sheets, /^Ngày$/i, /^Mục chi$/i, /^Số tiền/i);
-  const more = parseTables(sheets);
+  const more = parseTables(sheets), needed = [/^Ngày$/i, /^Mục chi$/i, /^Số tiền/i];
+  // File của app chỉ có một sheet khoản chi. File tự làm thì mỗi tháng có thể là một sheet.
+  const tables = (more.own ? [findTable(sheets, ...needed)] : sheets.filter(s => !s.hidden).map(s => findTable([s], ...needed))).filter(Boolean), t = tables[0];
   if (!t && !more.found) throw new Error('Không thấy bảng nào đọc được. File cần có các cột Ngày, Mục chi và Số tiền, hoặc là file do app xuất ra.');
-  const c = t && {date: t.col(/^Ngày$/i), description: t.col(/^Mô tả$/i), category: t.col(/^Mục chi$/i), amount: t.col(/^Số tiền/i),
-    method: t.col(/^Phương thức$/i), kind: t.col(/^Tính chất$/i), note: t.col(/^Ghi chú$/i), refund: t.col(/^Đã được hoàn \(đ\)$/i)};
+  const columns = t => ({date: t.col(/^Ngày$/i), description: t.col(/^Mô tả$/i), category: t.col(/^Mục chi$/i), amount: t.col(/^Số tiền/i),
+    method: t.col(/^Phương thức$/i), kind: t.col(/^Tính chất$/i), note: t.col(/^Ghi chú$/i), refund: t.col(/^Đã được hoàn \(đ\)$/i)});
   const rows = [], skipped = [];
-  if (t) t.rows.forEach(r => {
+  for (const t of tables) { const c = columns(t);
+  (t.sheet.merges || []).forEach(([[x1, y1], [x2, y2]]) => { if (x1 <= c.date && c.date <= x2) for (let y = y1; y < y2; y++) if (t.sheet.rows[y]) t.sheet.rows[y][c.date] = (t.sheet.rows[y1 - 1] || [])[x1]; });
+  t.rows.forEach(r => {
     if (!r) return;
-    const raw = r[c.amount], date = cellDate(r[c.date]);
+    const raw = cellAmount(r[c.amount]), date = cellDate(r[c.date]);
     if (raw == null && !clean(r[c.category]) && !clean(r[c.description])) return;
     if (!date || typeof raw !== 'number' || !(raw > 0)) { skipped.push(r); return; }
     const e = {date, amount: raw};
     ['description', 'category', 'method', 'kind', 'note'].forEach(k => e[k] = c[k] < 0 ? '' : clean(r[c[k]]));
     e.category ||= 'Khác'; if (c.refund >= 0 && r[c.refund] > 0) e.refund = Math.round(r[c.refund]);
     rows.push(e);
-  });
+  }); }
   const b = findTable(sheets, /^Mục chi$/i, /^Nhóm$/i, /^Ngân sách \/ tháng$/i), categories = more.categories || [];
   if (b && !more.categories) for (const r of b.rows) {
     const name = clean((r || [])[b.col(/^Mục chi$/i)]), group = clean((r || [])[b.col(/^Nhóm$/i)]);
