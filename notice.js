@@ -102,10 +102,48 @@ function sameShop(a, b) {
 // Tên người chỉ khác một chữ đã là người khác ("TRAN VAN NAM", "TRAN VAN TAM"), nên phải trùng hẳn mới coi là đã biết.
 const SURNAMES = new Set('nguyen tran le pham hoang huynh phan vu vo dang bui do ho ngo duong ly dinh truong trinh mai dao doan lam luong cao luu ta chau thai kieu quach vuong to ha'.split(' '));
 const isPerson = key => SURNAMES.has(key.split(' ')[0]) && /^\w+( \w+){1,4}$/.test(key);
-// Nơi đã từng ghi: [mục chi, tên]. Đổi mục chi của khoản đó trong sổ thì lần sau theo mục mới.
+// Tên người trong nội dung chuyển khoản, nằm ở đầu, giữa hay cuối cũng được: "chuyen tien cho NGUYEN THI HUONG an trua" -> "nguyen thi huong".
+// Tên bắt đầu bằng họ, hết ở dấu câu, ở chữ có số, ở chữ thường đi sau các chữ in hoa, hoặc ở chữ hay gặp trong nội dung. Chữ cũng hay là tên (Trà, Đông, Tiền, An) thì phải xem cả chữ sau.
+const NOTE = /^(?:chuyen|ck|chk|tt|gui|mua|cho|den|toi|nhan|com|trua|cafe|ngay|thanh toan|ca phe|coc|(?:thang|lan|so) \d+|tra (?:tien|no|lai|hang|com)|dong (?:tien|hoc|phi|quy)|gop (?:tien|quy)|nop (?:tien|phi)|ung (?:tien|truoc)|dat (?:tien|coc|hang|com)|an (?:sang|trua|toi|com|uong|vat)|tien (?:an|com|nha|phong|dien|nuoc|hang|hoc|xe|ao))\b/;
+const AROUND = /^(?:chuyen|tien|khoan|ck|chk|thanh|toan|tt|gui|tra|cho|toi|den|an|sang|trua|com|uong|nuoc|ca|phe|cafe|mua|hang|ao|nha|phong|dien|mbvcb|ct|gd|qr|\w*\d\w*)$/;
+// sure: chắc là người liên quan tới khoản này, không phải tên đường hay tên quán ("HIGHLANDS LE LOI"). to: đứng ngay sau "cho", "đến", "tới" nên là người nhận, xếp lên đầu.
+const peopleIn = remember(text => {
+  const out = [], led = []; // led: các chữ đứng trước, không kể những tên đã nhận ra
+  for (const part of text.split(/[^\p{L}\p{N}\s]+/u)) {
+    const typed = part.split(/\s+/).filter(Boolean), words = typed.map(plain);
+    for (let i = 0; i < words.length; i++) {
+      if (!SURNAMES.has(words[i])) { led.push(words[i]); continue; }
+      const caps = typed.slice(i, i + 2).every(w => w === w.toUpperCase()), stop = words.findIndex((w, k) => k > i + 1 && (/\d/.test(w) || caps && typed[k] !== typed[k].toUpperCase() || NOTE.test(words.slice(k).join(' ')))), end = stop < 0 ? words.length : stop;
+      const name = words.slice(i, end).join(' '), to = /^(?:cho|den|toi)$/.test(led[led.length - 1] || ''), long = end - i > 2;
+      if (!isPerson(name)) { led.push(words[i]); continue; }
+      out.push({name, to, long, sure: !led.length && !out.length || to || long && led.every(w => AROUND.test(w))}); i = end - 1;
+    }
+  }
+  return out.sort((a, b) => b.to - a.to);
+});
+// Khóa để nhớ hoặc để tìm (find). Nội dung chỉ là "chuyen tien" thì theo tên người; có nội dung riêng ("an trua") thì theo cả nội dung đó trước.
+// Nội dung mặc định của ngân hàng hay mang tên chủ tài khoản, nên bỏ tên của chính mình: nó không nói lên trả cho ai.
+const PLAIN_NOTE = /^(?:chuyen|tien|khoan|ck|chk|thanh|toan|tt|gui|tra|cho|toi|den|\w*\d\w*|\s)*$/;
+function shopKeys(text, find) {
+  const me = plain(S.payInfo.owner || '').trim(), all = peopleIn(text), others = all.filter(p => p.name !== me && (p.sure || find && p.long)), who = (others.some(p => p.to) ? others.filter(p => p.to) : find ? others : others.slice(0, 1)).map(p => p.name);
+  const rest = all.filter(p => p.sure).reduce((t, p) => t.replace(p.name, ' '), plain(text).replace(/[^a-z0-9]+/g, ' '));
+  return all.some(p => p.sure) && rest.split(' ').every(w => PLAIN_NOTE.test(w)) ? who : [merchant(text), ...who];
+}
+// Tên quán bỏ phần chi nhánh: "highlands coffee nguyen trai" -> "highlands". Chuỗi quen thì lấy tên chuỗi; nơi khác thì cắt từ tên đường hoặc địa điểm.
+// Phần còn lại chỉ là chữ chung ("nha thuoc", "quan com") thì không đủ để coi là cùng một nơi, trả về ''.
+const CHAINS = /\b(highlands|phuc long|starbucks|katinat|phe la|gong cha|mixue|koi the|the coffee house|trung nguyen|cong ca phe|kfc|lotteria|jollibee|mcdonald|pizza hut|domino|texas chicken|circle k|family ?mart|ministop|winmart|vinmart|bach hoa xanh|co ?op ?mart|co ?op ?food|big c|lotte mart|pharmacity|long chau|an khang|guardian|watsons|cgv|galaxy cinema|petrolimex|pvoil|miniso|uniqlo)\b/;
+const PLACE = new Set('quan duong pho phuong chi cn tang vincom aeon tp tphcm hcm hn ha sai gon da hai hung dien cach pasteur'.split(' '));
+const COMMON = new Set('quan com pho bun mi banh nha hang cua tiem sieu thi cong ty tnhh cp ca phe coffee cafe tra sua tap hoa an uong shop store mart khach san thuoc benh vien truong hoc xang dau cay sach the and'.split(' '));
+function brandOf(key) {
+  const chain = CHAINS.exec(key), words = key.split(' ');
+  if (chain) return chain[1].replace(/ /g, '');
+  const at = words.findIndex((w, i) => i > 0 && (SURNAMES.has(w) || PLACE.has(w)) && !words.slice(0, i).every(x => COMMON.has(x))), name = at < 0 ? words : words.slice(0, at);
+  return name.every(w => COMMON.has(w)) || name.length < 2 && (name[0].length < 5 || at > 0 && words.length - at < 2) ? '' : name.join(' ');
+}
+// Nơi đã từng ghi: [mục chi, tên, id khoản chi gần nhất]. Tên rỗng là người dùng giữ nguyên tên đọc được. Đổi mục chi của khoản đó trong sổ thì lần sau theo mục mới.
 // cut: tên bị cắt cụt trong ảnh, chỉ cần trùng phần đầu.
 function knownShop(name, shops, cats, cut) {
-  const key = merchant(name), begins = k => cut && k.length > 2 && (k.startsWith(key) || key.startsWith(k)), hit = key.length > 2 && (shops[key] || !isPerson(key) && (Object.entries(shops).reverse().find(([k]) => begins(k) || sameShop(k, key)) || [])[1]);
+  const keys = shopKeys(name, true), key = keys[0] || '', begins = k => cut && k.length > 2 && (k.startsWith(key) || key.startsWith(k)), hit = key.length > 2 && (keys.map(k => shops[k]).find(Boolean) || !peopleIn(name).some(p => p.sure) && !isPerson(key) && (Object.entries(shops).reverse().find(([k]) => begins(k) || sameShop(k, key)) || Object.entries(shops).reverse().find(([k]) => brandOf(key) && brandOf(k) === brandOf(key) && !isPerson(k)) || [])[1]);
   if (!hit) return null;
   const title = hit[1] || name, now = S.expenses.find(e => e.description === title && cats.includes(e.category)), category = now ? now.category : hit[0];
   return cats.includes(category) ? [category, title] : null;
@@ -161,7 +199,7 @@ function finishNotices(ids, message) {
 function recordNotices(list, fixeds = []) {
   const ids = list.map(n => n.id), made = list.map(n => call('saveExpense', {id: 0, amount: n.amount, category: n.category, description: n.description || n.app, date: n.date, method: n.method, kind: KINDS[0], note: '', photos: []}));
   fixeds.forEach(([f, date]) => { const id = saveFixedEntry(f, date); made.push(id); call('fixedDone', {id: f.id, month: date.slice(0, 7), spent: id}); });
-  scanned.learn(list.filter(n => n.raw).map(n => [n.raw, n.category, n.description]));
+  scanned.learn(list.map((n, i) => [n.raw, n.category, n.description, made[i]]).filter(x => x[0]));
   const all = [...list, ...fixeds.map(([f]) => f)];
   doneNotices(ids, true); reload();
   toast(all.length > 1 ? 'Đã ghi ' + all.length + ' khoản, tổng ' + money(sum(all)) + '.' : 'Đã ghi ' + money(list[0].amount) + '.' + overWarning(list[0].category, list[0].date), () => {

@@ -48,6 +48,11 @@ function createStore(saved) {
     kind: field(a, 'kind', 60), note: field(a, 'note', 1000), photos: photosOf(a), refund: refundOf(a)});
   // Đã được hoàn lại bao nhiêu; amount là phần còn tính vào sổ.
   const refundOf = a => { const n = whole(a.refund || 0); return n < 0 || n > MAX_AMOUNT ? fail('Số tiền hoàn không hợp lệ.') : n; };
+  // Cả hóa đơn bạn bè trả hộ và phần từng người: {total, parts: [{person, amount}]}, person rỗng là mình; chỉ ghi phần của mình thì null.
+  const splitOf = ({split: s}) => s && s.parts.length ? {total: whole(s.total), parts: s.parts.map(p => {
+    const amount = whole(p.amount);
+    return amount <= 0 || amount > MAX_AMOUNT ? fail('Phần chia không hợp lệ.') : {person: field(p, 'person', 60), amount};
+  })} : null;
   const category = a => byName(field(a, 'category', 60)) || fail('Hãy chọn mục chi.');
   function add(list, values) { const id = nextId(list); list.push({id, ...values, deletedAt: 0}); return id; }
 
@@ -63,7 +68,7 @@ function createStore(saved) {
     const categoryId = category(a).id, owe = !!a.owe;
     if (owe && (new Set(a.shares.map(s => field(s, 'person', 60))).size !== 1 || a.shares.reduce((n, s) => n + whole(s.amount), 0) !== whole(a.total))) fail('Khoản nợ phải có đúng một người trả hộ.');
     const {date, amount} = common(a, a.total);
-    const values = {date, title: field(a, 'title', 500), total: amount, categoryId, method: field(a, 'method', 60), expenseId, owe, refund: refundOf(a), photos: photosOf(a), shares: []};
+    const values = {date, title: field(a, 'title', 500), total: amount, categoryId, method: field(a, 'method', 60), expenseId, owe, refund: refundOf(a), split: splitOf(a), photos: photosOf(a), shares: []};
     if (!a.shares.length) fail('Hãy thêm ít nhất một người bạn.');
     const old = doc.bills.find(b => b.id === id);
     if (old) Object.assign(old, values); else id = add(doc.bills, values);
@@ -194,6 +199,10 @@ function createStore(saved) {
     if (from === to) return true;
     const both = live(doc.bills).find(b => b.shares.some(s => s.person === from) && b.shares.some(s => s.person === to));
     if (both) fail('Cả hai tên đều có trong hóa đơn ' + (both.title || nameOf(both.categoryId)) + ', nên không gộp được.');
+    doc.bills.filter(b => b.split && b.split.parts.some(p => p.person === from)).forEach(b => {
+      if (!b.deletedAt && b.split.parts.some(p => p.person === to)) fail('Cả hai tên đều có trong hóa đơn ' + b.title + ', nên không gộp được.');
+      b.split.parts.forEach(p => { if (p.person === from) p.person = to; });
+    });
     doc.bills.forEach(b => b.shares.forEach(s => { if (s.person === from) s.person = to; }));
     if (doc.reminders.some(r => r.person === to)) doc.reminders = doc.reminders.filter(r => r.person !== from);
     doc.reminders.forEach(r => { if (r.person === from) r.person = to; });

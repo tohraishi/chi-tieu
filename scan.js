@@ -284,15 +284,22 @@ function joinShots(shots) {
 
 // ----- Khoản đã đọc, giữ trong máy để chờ ghi. Giữ cả khoản đã ghi hoặc bỏ qua, để ảnh chụp chồng lên nhau không bị tính hai lần -----
 // Số của các khoản này là số âm, để không lẫn với khoản đọc từ thông báo.
-// shops: tên đọc được -> [mục chi, tên đã ghi vào sổ], để lần sau gặp lại nơi đó thì điền sẵn.
+// shops: tên đọc được -> [mục chi, tên đã ghi vào sổ (rỗng là giữ nguyên tên đọc được), id khoản chi gần nhất], để lần sau gặp lại nơi đó thì điền sẵn.
 const scanned = {
   read: () => { try { const d = JSON.parse(call('scans') || '[]'); return Array.isArray(d) ? {list: d, shops: {}} : d; } catch { return {list: [], shops: {}}; } },
   all: () => scanned.read().list,
   save: (list, shops) => call('saveScans', {text: JSON.stringify({shops, list: [...list.filter(n => !n.done), ...list.filter(n => n.done).slice(-400).map(n => ({...n, text: n.text.slice(0, 200)}))].sort((a, b) => b.id - a.id)})}),
   put: list => scanned.save(list, scanned.read().shops),
+  // Sửa tên hay mục chi trong Sổ chi: khoản đó là lần gần nhất ở nơi nào thì nhớ lại cho nơi đó. e: khoản trước khi sửa.
+  // So cả tên, vì sau khi khôi phục dữ liệu thì các khoản chi mang số khác.
+  relearn(e, category, title) {
+    const {list, shops} = scanned.read(), keys = shopKeys(e.description), hits = Object.keys(shops).filter(k => shops[k][2] === e.id && (shops[k][1] ? shops[k][1] === e.description : keys.includes(k)));
+    hits.forEach(k => { shops[k] = [category, title, e.id]; });
+    if (hits.length) scanned.save(list, shops);
+  },
   learn(items) {
     const {list, shops} = scanned.read();
-    for (const [name, category, title] of items) { const key = merchant(name); if (key.length < 3) continue; delete shops[key]; shops[key] = [category, title]; }
+    for (const [name, category, typed, id = 0] of items) { for (const key of shopKeys(name)) if (key.length > 2) { delete shops[key]; shops[key] = [category, plain(typed) === plain(name) ? '' : typed, id]; } }
     const keys = Object.keys(shops); keys.slice(0, -500).forEach(k => delete shops[k]);
     scanned.save(list, shops);
   },

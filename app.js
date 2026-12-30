@@ -519,7 +519,8 @@ function openEntry(e, draft) {
     }
     if (draft && draft.event) call('eventDone', {...draft.event, spent: made});
     if (draft && draft.fixed) call('fixedDone', {...draft.fixed, spent: made});
-    if (draft && draft.id) { if (draft.raw) scanned.learn([[draft.raw, cat, title]]); doneNotices([draft.id], true); }
+    if (draft && draft.id) { if (draft.raw) scanned.learn([[draft.raw, cat, title, made]]); doneNotices([draft.id], true); }
+    if (e && (title !== e.description || cat !== e.category)) scanned.relearn(e, cat, title);
     if (tab === 'ledger') showDate(date, !e && {date, amount, category: cat, description: title, note: $('eNote').value});
     const done = (e ? back !== refund ? 'Đã lưu số tiền hoàn. Còn tính vào sổ ' + money(amount) + '.' : 'Đã lưu thay đổi.' : 'Đã ghi ' + plainMoney(amount) + (date < addDays(0) ? ' vào ngày ' + dayText(date) : '') + '.') + (repeats ? ' Đã thêm vào Khoản cố định.' : '') + (same ? ' Ngày này có hai khoản giống nhau.' : '') + overWarning(cat, $('eDate').value);
     if (!same || draft || repeats) return done;

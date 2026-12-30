@@ -167,7 +167,7 @@ fieldset{border:0;padding:0;margin:0;min-width:0}
 #bSplit{margin:6px 0 8px}
 .add{display:flex;gap:8px;margin-bottom:8px}.add input{flex:1;min-width:0}.add .line{padding:0 16px}
 #dList{max-height:50vh;overflow-y:auto}
-.friend{display:flex;align-items:center;gap:10px}.friend+.friend{border-top:1px solid var(--line)}.friend .item{flex:1;min-width:0}
+.friend{display:flex;align-items:center;gap:10px}.friend+.friend,.item+.friend,.friend+.item{border-top:1px solid var(--line)}.friend .item{flex:1;min-width:0}
 .pill{min-height:36px;padding:0 12px;border-radius:18px;background:var(--soft);color:var(--accent);font-weight:600;font-size:calc(13.5px*var(--z));white-space:nowrap}
 .done{color:var(--accent)}
 .seg.tabs{gap:2px;padding:3px;border-radius:12px;background:var(--fill);margin-bottom:2px}.seg.tabs button{min-height:38px;border:0;border-radius:9px;background:none;color:var(--mute)}.seg.tabs [aria-pressed=true]{background:var(--pick);color:var(--accent);box-shadow:0 1px 3px #0002}
@@ -255,7 +255,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--panel);border:1p
 .versus{flex:none;border-radius:10px;display:flex;align-items:center;gap:6px;width:100%;min-height:32px;padding:3px 0;text-align:left;font-size:calc(13.5px*var(--z));color:var(--mute);line-height:1.3}.versus span{flex:1;min-width:0}.versus b{color:var(--ink);font-weight:600}.versus svg{width:16px;height:16px;flex:none}
 .lines{margin:4px 0 -2px}.lines:empty{display:none}
 @media(max-height:820px){.versus{min-height:30px;padding:2px 0}.lines{margin:4px 0 0}}
-#bLenders[hidden],#bShares[hidden]{display:none}#bLenderChips{margin-top:8px}
+#bNets .check{padding:7px 0;line-height:1.35}#bLenders[hidden],#bShares[hidden],#bWhatBox[hidden]{display:none}#bLenderChips{margin-top:8px}
 /* Khi khóa: popup nhỏ ở giữa, trang phía sau mờ hẳn và mọi hộp thoại đang mở bị giấu đi. */
 .locked #view,.locked nav{filter:blur(16px);opacity:.75}.locked dialog:not(#lock),.locked #toast,.locked #banner{display:none!important}
 #lock[open]{width:calc(100% - 48px);max-width:300px;max-height:calc(100% - 24px);overflow:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px 20px 8px;text-align:center}

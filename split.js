@@ -16,7 +16,10 @@ function friends() {
 const debts = paid => S.bills.filter(b => b.owe && !unpaid(b).length === paid);
 // Mọi tên từng chia tiền, dùng nhiều nhất lên đầu. people: bỏ các tên đã xóa khỏi danh sách, dùng để gợi ý.
 const gone = name => S.hiddenPeople.includes(name);
-const everyone = () => [...groupBy(S.bills.flatMap(b => b.shares), s => s.person)].sort((a, b) => b[1].length - a[1].length).map(p => p[0]);
+// Người trong một hóa đơn, kể cả người chỉ có trong cách chia của hóa đơn bạn bè trả hộ: b.split = {total, parts: [{person, amount}]}, person rỗng là mình.
+const namesOf = b => [...new Set([...b.shares, ...(b.split ? b.split.parts : [])].map(s => s.person).filter(Boolean))];
+const tidyName = text => { const name = cleanName(text); return everyone().find(p => lower(p) === lower(name)) || name; };
+const everyone = () => [...groupBy(S.bills.flatMap(namesOf), n => n)].sort((a, b) => b[1].length - a[1].length).map(p => p[0]);
 const people = () => everyone().filter(n => !gone(n));
 
 // ----- Nhắc nợ: mỗi người một lịch, S.reminders = [{person, at: 'yyyy-mm-dd hh:mm' hoặc rỗng, repeat, sentOn}] -----
@@ -134,10 +137,11 @@ const sifting = () => seek.trim() !== '' || SF.mode !== 'all' || SF.who.size > 0
 // Ở tab Bạn bè, bộ lọc chỉ chọn ai được hiện; số tiền vẫn là toàn bộ khoản của người đó để nút "Đã trả" luôn đúng với số đang thấy.
 function sift(f) {
   const hit = finder(seek), who = names => !f.who.size || names.some(n => f.who.has(n)), halves = (list, done) => [list.filter(x => !done(x)), list.filter(done)];
-  const bill = b => during(b.date, b.date, f) && who(b.shares.map(s => s.person)) && hit([b.title, ...b.shares.map(s => s.person)], b.category);
+  const bill = b => during(b.date, b.date, f) && who(namesOf(b)) && hit([b.title, ...namesOf(b)], b.category);
   if (splitTab === 'people') return halves(friends().filter(p => (p.open.length || !gone(p.name)) && who([p.name]) && (p.open.length ? p.open : p.paid).some(s => during(s.bill.date, s.bill.date, f) && hit([p.name, s.bill.title], s.bill.category))), p => !p.open.length);
   if (splitTab === 'owe') return halves(S.bills.filter(b => b.owe && bill(b)), b => !unpaid(b).length);
-  if (splitTab === 'bills') return halves(S.bills.filter(b => !b.owe && bill(b)), b => !unpaid(b).length);
+  // Hóa đơn gồm cả hóa đơn bạn bè trả hộ: mình trả đủ phần mình là xong.
+  if (splitTab === 'bills') return halves(S.bills.filter(bill), b => !unpaid(b).length);
   const mates = t => t.members.filter(m => !m.me).map(m => m.name);
   const [now, past] = halves(S.trips.filter(t => during(t.start, t.end, f) && who(mates(t)) && hit([t.title, t.note, ...mates(t)], '')).sort((a, b) => a.start.localeCompare(b.start) || a.id - b.id), t => t.closed);
   return [now, past.reverse()];
@@ -154,7 +158,13 @@ function splitView() {
   if (tripOpen && tripById(tripOpen)) return tripView();
   const mine = debts(false), crewButton = roster().length > 0 && h('button', {className: 'crew', ariaLabel: 'Danh sách bạn bè', title: 'Danh sách bạn bè', onclick: openCrew}, svg(CREW));
   const all = friends(), owing = all.filter(f => f.open.length), total = owing.reduce((s, f) => s + sum(f.open), 0);
+  const wholeOf = b => b.owe && b.split ? b.split.total : b.total;
   const billRow = b => {
+    if (b.owe) {
+      const [{person}] = b.shares, left = restOf(b), mine = left ? 'Bạn nợ ' + money(left) : b.split ? 'Đã trả phần bạn ' + money(b.total) : 'Bạn đã trả', about = [person + ' trả hộ', b.expenseId ? '' : fromTrip(b) ? 'từ chuyến đi' : 'chưa ghi vào sổ'].filter(Boolean).join(' · ');
+      return h('div', {className: 'friend'}, h('button', {className: 'item', onclick: () => openBill(b)}, icon(b.category), h('span', {}, b.title || b.category, h('small', {}, about), h('small', {}, mine)), h('span', {className: 'n'}, money(wholeOf(b)))),
+        left > 0 && h('button', {className: 'pill', ariaLabel: 'Đã trả ' + person + ' ' + money(left), onclick: () => repaid(b)}, 'Đã trả'));
+    }
     const left = unpaid(b), names = left.map(s => s.person);
     const about = [left.length && 'Chờ ' + (names.length > 3 ? names.length + ' người' : names.join(', ')), b.refund > 0 && 'đã hoàn ' + money(b.refund), b.expenseId ? '' : fromTrip(b) ? 'từ chuyến đi' : 'chưa ghi vào sổ'].filter(Boolean).join(' · ');
     return h('button', {className: 'item', onclick: () => openBill(b)}, icon(b.category),
@@ -188,12 +198,12 @@ function splitView() {
     const parts = splitTab === 'people'
       ? [['Còn thiếu', now.map(owingRow), 'Không ai còn thiếu bạn.'], ['Đã trả đủ', past.map(clearRow), 'Chưa có ai trả đủ.']]
       : splitTab === 'owe' ? [['Còn nợ', now.map(oweRow), 'Bạn không nợ ai.'], ['Đã trả', past.map(oweRow), 'Chưa có khoản nào.']]
-      : [['Đang chờ', now, 'Không còn hóa đơn nào đang chờ.'], ['Đã thu đủ', past, 'Chưa có hóa đơn nào thu đủ.']];
+      : [['Đang chờ', now, 'Không còn hóa đơn nào đang chờ.'], ['Đã xong', past, 'Chưa có hóa đơn nào xong.']];
     const [, rows, none] = parts[+settled[splitTab]];
     return [h('div', {className: 'chips pickpart'}, ...parts.map(([label, list], i) =>
       h('button', {ariaPressed: String(+settled[splitTab] === i), onclick: () => { settled[splitTab] = !!i; render(); }}, label + ' (' + list.length + ')')), splitTab === 'people' && crewButton),
       ...(splitTab === 'owe' && !settled.owe && !sifting() && mutual().length ? [h('div', {className: 'panel netlist'}, ...mutual().map(netRow))] : []),
-      rows.length ? splitTab === 'bills' ? dayBook(rows, billRow, 'panel', l => l.reduce((n, b) => n + b.total, 0)) : h('div', {className: 'panel'}, ...rows) : empty(sifting() ? 'Không có kết quả nào khớp.' : none)];
+      rows.length ? splitTab === 'bills' ? dayBook(rows, billRow, 'panel', l => l.reduce((n, b) => n + wholeOf(b), 0)) : h('div', {className: 'panel'}, ...rows) : empty(sifting() ? 'Không có kết quả nào khớp.' : none)];
   };
   if (!(splitTab === 'trips' ? S.trips : S.bills).length) return [...head, ...(splitTab === 'trips' ? tripList([[], []]) : [empty('Khi bạn trả trước cho cả nhóm, hoặc bạn bè trả hộ bạn, bấm dấu + để nhập hóa đơn. Phần của bạn sẽ tự vào sổ chi.')])];
   const list = h('div'), draw = () => list.replaceChildren(...body()), hint = splitTab === 'trips' ? 'Tìm chuyến đi, tên' : 'Tìm tên, hóa đơn';
@@ -262,27 +272,40 @@ function sharesOf({name, got = [], paidOn}, left) {
   got.forEach((s, i) => { const n = paidOn && i === got.length - 1 ? left : Math.min(s.amount, left); left -= n; if (n) out.push({person: name, amount: n, paidOn: s.paidOn}); });
   return left ? [...out, {person: name, amount: left, paidOn: ''}] : out;
 }
+// Người trả hộ tự có trong danh sách chia. Đổi người trả thì bỏ tên cũ, trừ khi đã nhập phần riêng cho người đó.
+function followPayer(rows, was, now) {
+  const kept = rows.filter(r => !(r.led && r.name === was && !r.text.trim()));
+  return !now || kept.some(r => !r.me && lower(r.name) === lower(now)) ? kept : [...kept, {name: now, text: '', paidOn: '', led: true}];
+}
 function openBill(b) {
   // Mỗi người: text rỗng nghĩa là chia đều, có số nghĩa là đã ấn định.
-  let owe = b ? b.owe : splitTab === 'owe';
+  let owe = b ? b.owe : splitTab === 'owe', whole = !b || !b.owe || !!b.split; // whole: nhập cả hóa đơn rồi chia, hay chỉ nhập phần của mình
   let rows = [{me: true, name: 'Tôi', text: '', paidOn: ''}], cat = b ? b.category : 'Ăn uống';
-  if (b && !owe) {
+  if (b && (!owe || b.split)) {
     const mine = b.total - sum(b.shares), all = [...groupBy(b.shares, s => s.person)].map(([name, list]) => { const got = list.filter(s => s.paidOn); return {name, got, paidOn: got.length === list.length ? got.map(s => s.paidOn).sort().pop() : '', amount: sum(list), text: ''}; });
-    rows = mine ? [{me: true, name: 'Tôi', amount: mine, text: '', paidOn: ''}, ...all] : all;
+    rows = owe ? b.split.parts.map(p => ({me: !p.person, name: p.person || 'Tôi', amount: p.amount, text: '', paidOn: ''})) : mine ? [{me: true, name: 'Tôi', amount: mine, text: '', paidOn: ''}, ...all] : all;
     // Mở lại: ai đã trả thì giữ nguyên số. Những người khác chỉ để chia đều nếu chia đều đúng ra số đã lưu.
-    const even = splitBill(b.total, rows.map(r => ({me: r.me, amount: r.paidOn ? r.amount : null})));
+    const even = splitBill(owe ? b.split.total : b.total, rows.map(r => ({me: r.me, amount: r.paidOn ? r.amount : null})));
     const same = even.amounts && even.amounts.every((x, i) => x === rows[i].amount);
     rows.forEach(r => { r.fixed = !!r.paidOn || !same; });
   }
   // Tôi trả trước, hay bạn bè trả hộ tôi. Hóa đơn đã lưu thì không đổi chiều.
   $('bLender').value = b && owe ? b.shares[0].person : ''; $('bSide').style.display = b ? 'none' : '';
-  const WHO = ['Tôi trả trước', 'Bạn bè trả hộ'], drawWho = () => {
+  const WHO = ['Tôi trả trước', 'Bạn bè trả hộ'], WHAT = ['Cả hóa đơn', 'Phần của tôi'], drawWho = () => {
     $('billTitle').textContent = (b ? 'Sửa ' : '') + (owe ? (b ? 'khoản trả hộ' : 'Bạn bè trả hộ') : b ? 'hóa đơn chung' : 'Hóa đơn chung');
-    $('bAmountLabel').textContent = owe ? 'Phần của bạn' : 'Cả hóa đơn bạn đã trả';
-    $('bLenders').hidden = !owe; $('bShares').hidden = owe;
+    $('bAmountLabel').textContent = !owe ? 'Cả hóa đơn bạn đã trả' : whole ? 'Cả hóa đơn' : 'Phần của bạn';
+    $('bLenders').hidden = $('bWhatBox').hidden = !owe; $('bShares').hidden = owe && !whole;
   };
-  const drawLenders = () => $('bLenderChips').replaceChildren(...people().filter(p => p !== $('bLender').value).slice(0, 8).map(p => h('button', {type: 'button', onclick: () => { $('bLender').value = p; $('bill').querySelector('.err').textContent = ''; drawLenders(); }}, p)));
-  choose($('bWho'), WHO, () => WHO[+owe], v => { owe = v === WHO[1]; drawWho(); update(); });
+  let led = owe && whole ? $('bLender').value : '';
+  const follow = () => {
+    const now = tidyName($('bLender').value);
+    if (!owe || !whole || now === led) return;
+    rows = followPayer(rows, led, now); led = now; draw();
+  };
+  const drawLenders = () => $('bLenderChips').replaceChildren(...people().filter(p => p !== $('bLender').value).slice(0, 8).map(p => h('button', {type: 'button', onclick: () => { $('bLender').value = p; $('bill').querySelector('.err').textContent = ''; drawLenders(); follow(); update(); }}, p)));
+  $('bLender').onchange = () => { follow(); drawLenders(); }; $('bLender').oninput = () => update();
+  choose($('bWho'), WHO, () => WHO[+owe], v => { owe = v === WHO[1]; drawWho(); follow(); update(); });
+  choose($('bWhat'), WHAT, () => WHAT[+!whole], v => { whole = v === WHAT[0]; drawWho(); follow(); update(); });
   drawWho(); drawLenders();
   $('bTitle').value = b ? b.title : ''; dateField($('bDate'), b ? b.date : defaultDate(), () => update()); $('bName').value = ''; $('bTitle').oninput = () => update();
   $('bLog').checked = b ? !!b.expenseId : true; $('bLog').closest('label').style.display = b && fromTrip(b) ? 'none' : '';
@@ -303,24 +326,53 @@ function openBill(b) {
     if (isNaN(back)) return {error: 'Số được hoàn chưa đúng.'};
     if (total < 0) return {error: 'Số được hoàn nhiều hơn hóa đơn.'};
     if (!total) return {error: 'Hoàn đủ thì hóa đơn này được xóa.', quiet: true, nothing: true};
-    if (!rows.some(r => !r.me)) return {error: 'Hãy thêm ít nhất một người bạn.', quiet: true};
+    if (owe && !rows.some(r => r.me)) return {error: 'Chưa có phần của bạn. Bấm "+ Tôi" để thêm.'};
+    if (!owe && !rows.some(r => !r.me)) return {error: 'Hãy thêm ít nhất một người bạn.', quiet: true};
     const parts = rows.map(r => ({me: r.me, amount: r.text.trim() ? field.parse(r.text) : null}));
     const bad = parts.findIndex(p => p.amount !== null && !(p.amount > 0));
     const whose = bad >= 0 && (rows[bad].me ? 'bạn' : rows[bad].name);
     return bad >= 0 ? {error: 'Phần của ' + whose + (parts[bad].amount === 0 ? ' đang là 0. Không chia cho ' + whose + ' thì bấm dấu x.' : ' chưa đúng.')} : {total, ...splitBill(total, parts)};
   };
+  // Bù trừ ngay khi lưu. Người trả hộ đang thiếu mình thì trừ thẳng, tích sẵn. Người khác trong danh sách đang thiếu mình thì có thể nhờ
+  // trả người trả hộ thay mình; việc này đổi số tiền giữa hai người đó nên phải tự tích. Trả về [{name, open, cut: số được trừ, on, payer, pays: tổng người đó trả người trả hộ}].
+  const netOn = new Map(), netLines = new Map();
+  const deals = () => {
+    if (b || !owe || !field) return [];
+    const c = whole ? compute() : null, payer = lower(cleanName($('bLender').value)), all = friends().filter(f => f.open.length), find = name => all.find(f => lower(f.name) === lower(name));
+    let rest = c ? c.amounts ? c.amounts[rows.findIndex(r => r.me)] : 0 : field.read();
+    if (!payer || !(rest > 0)) return [];
+    const mates = c ? rows.map((r, i) => ({...r, part: c.amounts[i]})).filter(r => !r.me && lower(r.name) !== payer) : [];
+    return [{name: payer, payer: true}, ...mates].map(r => {
+      const f = find(r.name), cut = f ? Math.min(rest, sum(f.open)) : 0;
+      if (!cut) return null;
+      const on = netOn.has(f.name) ? netOn.get(f.name) : !!r.payer, left = sum(f.open) - rest;
+      if (on) rest -= cut;
+      return {name: f.name, open: f.open, cut, on, left, payer: !!r.payer, pays: (r.part || 0) + cut};
+    }).filter(Boolean);
+  };
+  const showNet = () => {
+    const lender = tidyName($('bLender').value);
+    $('bNets').replaceChildren(...deals().map(d => {
+      if (!netLines.has(d.name)) netLines.set(d.name, h('label', {className: 'check'}, h('input', {type: 'checkbox', onchange: e => { netOn.set(d.name, e.target.checked); update(); }}), h('span')));
+      const line = netLines.get(d.name), owed = sum(d.open) - d.cut;
+      line.firstChild.checked = d.on;
+      line.lastChild.textContent = d.payer ? 'Bù trừ với ' + money(sum(d.open)) + ' ' + d.name + ' đang thiếu bạn. ' + (d.left ? 'Còn lại: ' : '') + netText(d) + '.'
+        : 'Nhờ ' + d.name + ' trả ' + lender + ' ' + money(d.cut) + ' thay bạn. ' + d.name + (owed ? ' còn thiếu bạn ' + money(owed) : ' hết thiếu bạn') + ', và trả ' + lender + ' tất cả ' + money(d.pays) + '.';
+      return line;
+    }));
+  };
   const update = () => {
-    twin.look(!b && !owe && field ? field.read() : 0, $('bDate').value, $('bTitle').value);
-    if (owe) { $('bLogText').textContent = 'Ghi khoản này vào sổ chi'; return; }
+    showNet(); twin.look(!b && !owe && field ? field.read() : 0, $('bDate').value, $('bTitle').value);
+    if (!field) return;
+    if (owe && !whole) { $('bLogText').textContent = 'Ghi khoản này vào sổ chi'; return; }
     const c = compute(), inputs = $('bPeople').querySelectorAll('input'), me = c.amounts ? rows.reduce((s, r, i) => s + (r.me ? c.amounts[i] : 0), 0) : 0;
     inputs.forEach((x, i) => x.placeholder = c.amounts ? field.format(c.amounts[i]) : '–');
     $('bSplit').classList.toggle('bad', !!c.error && !c.quiet);
-    $('bSplit').textContent = c.error ? (c.quiet ? '' : c.error) : 'Bạn bè trả lại ' + plainMoney(c.total - me) + '. Ô trống thì chia đều.';
+    $('bSplit').textContent = c.error ? (c.quiet ? '' : c.error) : (owe ? 'Bạn nợ ' + (cleanName($('bLender').value) || 'người trả hộ') + ' ' + plainMoney(me) : 'Bạn bè trả lại ' + plainMoney(c.total - me)) + '. Ô trống thì chia đều.';
     $('bLogText').textContent = c.amounts ? (me ? 'Ghi phần của tôi (' + plainMoney(me) + ') vào sổ chi' : 'Bạn không có phần nên không ghi vào sổ chi') : 'Ghi phần của tôi vào sổ chi';
   };
   const add = name => {
-    name = name.normalize('NFC').trim().replace(/\s+/g, ' '); if (!name) return;
-    name = everyone().find(p => p.toLowerCase() === name.toLowerCase()) || name;
+    name = tidyName(name); if (!name) return;
     if (!rows.some(r => !r.me && r.name.toLowerCase() === name.toLowerCase())) rows.push(base.find(r => r.name === name) || {name, text: '', paidOn: ''});
     $('bName').value = ''; draw();
   };
@@ -358,6 +410,7 @@ function openBill(b) {
   $('bPaid').hidden = !$('bPaid').children.length;
   const longer = s => s.length > 11 ? 'longer' : '';
   const draw = () => {
+    if (!field) return;
     $('bPeople').replaceChildren(...rows.map(r => h('div', {className: 'who'}, h('span', {}, r.name, r.got && r.got.length > 0 && h('small', {}, r.paidOn ? 'Đã trả ' + shortDate(r.paidOn) : 'Đã đưa ' + plainMoney(sum(r.got)))),
       h('input', {className: longer(r.text), inputMode: 'decimal', autocomplete: 'off', value: r.text, ariaLabel: 'Phần của ' + r.name + ', ' + field.unit, oninput: e => { capAmount(e.target, field.parse, field.max); r.text = e.target.value; e.target.className = longer(r.text); update(); }}), h('em', {}, field.unit.split(' ')[0]),
       h('button', {type: 'button', ariaLabel: 'Bỏ ' + r.name, onclick: () => {
@@ -374,7 +427,8 @@ function openBill(b) {
     if (!field) { rows.forEach(r => { r.text = r.auto = r.fixed ? f.format(r.amount) : ''; }); base = kept = [...rows]; }
     field = f; draw(); if (refundField) refundLeft();
   });
-  fillAmount(b && b.total + refund, b ? unitFor([b.total + refund, ...rows.map(r => r.amount || 0)]) : undefined);
+  const first = b && (owe && b.split ? b.split.total : b.total) + refund;
+  fillAmount(first, b ? unitFor([first, ...rows.map(r => r.amount || 0)]) : undefined);
   amountField('bRefund', refund, unitFor([b ? b.total + refund : 0, refund]), f => { const first = !refundField; refundField = f; if (!first) { rescale(); draw(); } refundLeft(); });
   $('bAdd').onclick = () => { add($('bName').value); $('bName').focus(); };
   $('bName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add($('bName').value); } };
@@ -386,15 +440,29 @@ function openBill(b) {
     } catch (x) { $('bill').querySelector('.err').textContent = x.message; }
   };
   const saveOwe = () => {
-    const total = field.read(), name = $('bLender').value.normalize('NFC').trim().replace(/\s+/g, ' '), log = $('bLog').checked, done = b ? b.shares.filter(s => s.paidOn) : [], whole = done.length === 1 && !unpaid(b).length, left = whole ? 0 : total - sum(done);
+    follow(); if (whole && $('bName').value.trim()) add($('bName').value);
+    const c = whole ? compute() : null;
+    if (c && c.error) throw new Error(c.error);
+    const total = c ? c.amounts[rows.findIndex(r => r.me)] : field.read(), person = tidyName($('bLender').value), log = $('bLog').checked, done = b ? b.shares.filter(s => s.paidOn) : [], paidUp = done.length === 1 && !unpaid(b).length, left = paidUp ? 0 : total - sum(done);
     if (!(total > 0)) throw new Error('Hãy nhập phần của bạn.');
     if (left < 0) throw new Error('Bạn đã trả ' + plainMoney(sum(done)) + ' rồi, phần của bạn không thể ít hơn số này.');
-    if (!name) throw new Error('Hãy nhập tên người trả hộ.');
+    if (!person) throw new Error('Hãy nhập tên người trả hộ.');
     if (!cat) throw new Error('Hãy chọn mục chi.');
-    const person = everyone().find(p => p.toLowerCase() === name.toLowerCase()) || name;
-    call('saveBill', {id: b ? b.id : 0, owe: true, total, title: $('bTitle').value, date: $('bDate').value, category: cat, method: $('bMethod').value, log, photos, shares: whole ? [{person, amount: total, paidOn: done[0].paidOn}] : [...done.map(s => ({person, amount: s.amount, paidOn: s.paidOn})), ...(left ? [{person, amount: left, paidOn: ''}] : [])]});
-    if (!b) { splitTab = 'owe'; settled.owe = false; resetSift(); }
-    welcome([person]); showDate($('bDate').value, !b && log && {date: $('bDate').value, amount: total, category: cat, description: $('bTitle').value, note: ''});
+    const nets = deals().filter(d => d.on), cut = nets.reduce((n, d) => n + d.cut, 0);
+    const split = c && rows.length > 1 ? {total: c.total, parts: rows.map((r, i) => ({person: r.me ? '' : r.name, amount: c.amounts[i]}))} : null;
+    const saved = call('saveBill', {id: b ? b.id : 0, owe: true, total, split, title: $('bTitle').value, date: $('bDate').value, category: cat, method: $('bMethod').value, log, photos, shares: paidUp ? [{person, amount: total, paidOn: done[0].paidOn}] : [...done.map(s => ({person, amount: s.amount, paidOn: s.paidOn})), ...(left ? [{person, amount: left, paidOn: ''}] : [])]});
+    // Đang ở tab Hóa đơn thì ở lại đó, vì khoản này cũng có trong danh sách.
+    if (!b) { if (splitTab !== 'bills') splitTab = 'owe'; settled.owe = settled.bills = cut === total; resetSift(); }
+    const take = (list, amount) => call('receive', {ids: [...list].sort((x, y) => x.bill.date.localeCompare(y.bill.date) || x.id - y.id).map(s => s.id), amount});
+    const cleared = nets.flatMap(d => take(d.open, d.cut));
+    if (cut) { const made = call('state').bills.find(x => x.id === saved); cleared.push(...take(made.shares.map(s => ({...s, bill: made})), cut)); }
+    welcome([...new Set([person, ...rows.filter(r => split && !r.me).map(r => r.name)])]); showDate($('bDate').value, !b && log && {date: $('bDate').value, amount: total, category: cat, description: $('bTitle').value, note: ''});
+    if (cut) {
+      const own = nets.find(d => d.payer && d.left >= 0), done = 'Đã lưu và bù trừ ' + plainMoney(cut) + '. ' + (own ? netText(own, plainMoney) : cut < total ? 'Bạn còn nợ ' + person + ' ' + plainMoney(total - cut) : 'Bạn không còn nợ khoản này') + '.'
+        + nets.filter(d => !d.payer).map(d => ' ' + d.name + ' trả ' + person + ' tất cả ' + plainMoney(d.pays) + '.').join('') + (log ? overWarning(cat, $('bDate').value) : '');
+      setTimeout(() => toast(done, () => { call('setPaid', {ids: cleared, paid: false}); reload(); toast('Đã bỏ bù trừ, hóa đơn vẫn còn.'); }));
+      return '';
+    }
     return (left ? 'Đã lưu. Bạn nợ ' + person + ' ' + plainMoney(left) : 'Đã lưu, khoản này đã trả xong') + (log ? ', khoản chi đã vào sổ.' + overWarning(cat, $('bDate').value) : '.');
   };
   submit('bill', () => {
@@ -440,7 +508,7 @@ function dropPerson(name) {
 }
 function drawCrew() {
   if (!$('crew').open) return;
-  const names = roster(), count = n => [[S.bills.filter(b => b.shares.some(s => s.person === n)).length, ' hóa đơn'], [S.trips.filter(t => t.members.some(m => !m.me && m.name === n)).length, ' chuyến đi']].filter(([k]) => k).map(p => p.join('')).join(' · ');
+  const names = roster(), count = n => [[S.bills.filter(b => namesOf(b).includes(n)).length, ' hóa đơn'], [S.trips.filter(t => t.members.some(m => !m.me && m.name === n)).length, ' chuyến đi']].filter(([k]) => k).map(p => p.join('')).join(' · ');
   $('kList').replaceChildren(names.length ? h('div', {className: 'panel'}, ...names.map(n => h('div', {className: 'friend'},
     h('button', {type: 'button', className: 'item', ariaLabel: 'Đổi tên ' + n, onclick: () => openRename(n)}, avatar(n), h('span', {}, n, h('small', {}, count(n)))),
     h('button', {type: 'button', className: 'text bad', ariaLabel: 'Xóa ' + n, onclick: () => dropPerson(n)}, 'Xóa')))) : empty('Danh sách trống.'));

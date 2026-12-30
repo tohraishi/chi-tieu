@@ -59,17 +59,19 @@
   <div class="body">
     <label class="f"><span>Mô tả</span><input id="bTitle" maxlength="40" autocomplete="off" placeholder="Ví dụ: Lẩu cuối tuần" enterkeyhint="next"></label>
     <fieldset id="bSide"><legend>Ai trả tiền</legend><div id="bWho" class="seg two" role="group" aria-label="Ai trả trước"></div></fieldset>
+    <fieldset id="bLenders"><legend>Ai trả hộ bạn</legend>
+      <input id="bLender" maxlength="20" autocomplete="off" placeholder="Tên bạn" aria-label="Tên người trả hộ" enterkeyhint="done"><div id="bLenderChips" class="chips"></div></fieldset>
+    <fieldset id="bWhatBox"><legend>Bạn nhập số nào</legend><div id="bWhat" class="seg two" role="group" aria-label="Bạn nhập số nào"></div></fieldset>
     <div class="money"><label for="bAmount" id="bAmountLabel"></label>
       <div class="amt"><input id="bAmount" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="done"><button type="button" id="bAmountUnit" class="unit drop"></button></div>
       <p id="bAmountHint" class="hint bad" aria-live="polite"></p></div>
-    <fieldset id="bLenders"><legend>Ai trả hộ bạn</legend>
-      <input id="bLender" maxlength="20" autocomplete="off" placeholder="Tên bạn" aria-label="Tên người trả hộ" enterkeyhint="done"><div id="bLenderChips" class="chips"></div></fieldset>
     <fieldset id="bShares"><legend>Chia cho</legend>
       <div id="bPeople" class="panel"></div><p id="bSplit" class="hint" aria-live="polite"></p>
       <div class="add"><input id="bName" maxlength="20" autocomplete="off" placeholder="Tên bạn" aria-label="Tên bạn" enterkeyhint="enter"><button type="button" id="bAdd" class="line">Thêm</button></div>
       <div id="bFriends" class="chips"></div></fieldset>
     <fieldset><legend>Mục chi và sổ chi</legend><div class="meta"><button type="button" id="bCat" class="pick wide"></button></div>
       <label class="check"><input type="checkbox" id="bLog"><span id="bLogText"></span></label>
+      <div id="bNets"></div>
       <label class="check" id="bTwinRow" hidden><input type="checkbox" id="bTwin"><span></span></label></fieldset>
     <details id="bMore"><summary><span>Thêm chi tiết<small></small></span><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></summary>
       <div class="meta"><button type="button" id="bDate" class="pick"></button><button type="button" id="bMethod" class="pick drop"></button></div>

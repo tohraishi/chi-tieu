@@ -4,6 +4,9 @@ const KEEPER = 'Thủ quỹ'; // ghi ở cột Tính cho, dòng Thành viên
 const TRIP = {open: 'Chuyến đi', closed: 'Đã chốt', member: 'Thành viên', plan: 'Dự chi', pay: 'Đóng quỹ', cost: 'Đã chi'};
 const INCOME = 'Thu nhập', BUDGET = 'Ngân sách', monthCell = m => m.split('-').reverse().join('.');
 const YES = 'Có', NO = 'Không', LENT = 'Tôi trả trước', OWED = 'Bạn bè trả hộ';
+// Cách chia cả hóa đơn bạn bè trả hộ: "Tôi: 100000; Minh: 100000".
+const partsText = s => s.parts.map(p => (p.person || ME).replace(/;/g, ',') + ': ' + p.amount).join('; ');
+const partsFrom = v => clean(v).split(';').map(x => x.trim().match(/^(.+):\s*(\d{1,13})$/)).filter(Boolean).map(m => ({person: m[1] === ME ? '' : m[1], amount: +m[2]}));
 // Ngày và giờ trong bảng, để Excel hiểu là ngày chứ không phải chữ. Chuỗi rỗng thì để ô trống.
 const dated = date => date ? {date} : '';
 const oldestFirst = list => [...list].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
@@ -19,8 +22,8 @@ const TABLES = {
   'Thu nhập thêm': {head: ['Tên thu nhập', 'Tính cho tháng', 'Số tiền nhận (đ)'], widths: [28, 16, 18],
     rows: s => [...(s.extras || [])].sort((a, b) => a.month.localeCompare(b.month) || a.id - b.id).map(x => [x.title, monthCell(x.month), x.amount])},
   // Mỗi người một dòng; các dòng cùng số hóa đơn là một hóa đơn.
-  'Chia tiền': {head: ['Hóa đơn số', 'Ngày', 'Tên hóa đơn', 'Mục chi', 'Tổng hóa đơn (đ)', 'Phương thức', 'Ai trả trước', 'Bạn bè', 'Phần chia (đ)', 'Đã trả ngày', 'Có trong sổ chi', 'Hóa đơn được hoàn (đ)'], widths: [11, 12, 26, 20, 17, 15, 16, 16, 15, 13, 15, 20], added: 1,
-    rows: s => oldestFirst(s.bills).flatMap((b, i) => [...groupBy(b.shares, x => x.person).values()].flat().map(x => [i + 1, dated(b.date), b.title, b.category, b.total, b.method, b.owe ? OWED : LENT, x.person, x.amount, dated(x.paidOn), b.expenseId ? YES : NO, b.refund || '']))},
+  'Chia tiền': {head: ['Hóa đơn số', 'Ngày', 'Tên hóa đơn', 'Mục chi', 'Tổng hóa đơn (đ)', 'Phương thức', 'Ai trả trước', 'Bạn bè', 'Phần chia (đ)', 'Đã trả ngày', 'Có trong sổ chi', 'Hóa đơn được hoàn (đ)', 'Cả hóa đơn bạn bè trả hộ, chia cho'], widths: [11, 12, 26, 20, 17, 15, 16, 16, 15, 13, 15, 20, 36], added: 2,
+    rows: s => oldestFirst(s.bills).flatMap((b, i) => [...groupBy(b.shares, x => x.person).values()].flat().map(x => [i + 1, dated(b.date), b.title, b.category, b.total, b.method, b.owe ? OWED : LENT, x.person, x.amount, dated(x.paidOn), b.expenseId ? YES : NO, b.refund || '', b.split ? partsText(b.split) : '']))},
   'Nhắc nợ': {head: ['Bạn bè', 'Nhắc lúc', 'Lặp lại', 'Đã nhắc ngày'], widths: [18, 18, 12, 14],
     rows: s => s.reminders.map(r => [r.person, dated(r.at), r.at ? REPEATS[r.repeat] : '', dated(r.sentOn)])},
   'Lịch hẹn': {head: ['Tên lịch hẹn', 'Giờ hẹn', 'Lặp lại', 'Báo trước (phút)', 'Dự kiến chi (đ)', 'Ghi chú', 'Đã ghi chi đến'], widths: [28, 18, 12, 16, 16, 30, 18],
@@ -129,14 +132,16 @@ function parseTables(sheets) {
   }
   if (budgets.length) out.categories = budgets;
   out.extras = read('Thu nhập thêm', ([title, month, amount]) => { const x = {title: clean(title), month: cellMonth(month), amount}; return x.month && whole(amount) && {...x, amount: Math.round(amount)}; });
-  const lines = read('Chia tiền', ([no, date, title, category, total, method, who, person, amount, paid, log, back]) => {
-    const x = {no: clean(no), date: cellDate(date), title: clean(title), category: clean(category), total, method: clean(method), owe: clean(who) === OWED, person: clean(person), amount, paidOn: maybe(paid, cellDate), log: clean(log) === YES, refund: typeof back === 'number' && back > 0 ? Math.round(back) : 0};
+  const lines = read('Chia tiền', ([no, date, title, category, total, method, who, person, amount, paid, log, back, cut]) => {
+    const x = {no: clean(no), date: cellDate(date), title: clean(title), category: clean(category), total, method: clean(method), owe: clean(who) === OWED, person: clean(person), amount, paidOn: maybe(paid, cellDate), log: clean(log) === YES, refund: typeof back === 'number' && back > 0 ? Math.round(back) : 0, parts: partsFrom(cut)};
     return x.date && x.category && x.person && x.paidOn !== null && whole(total) && whole(amount) && x;
   });
   for (const list of groupBy(lines, x => [x.no, x.date, x.title, x.total, x.owe].join('\u0001')).values()) {
-    const {no, person, amount, paidOn, ...b} = list[0], shares = list.map(x => ({person: x.person, amount: x.amount, paidOn: x.paidOn})), all = sum(shares);
+    const {no, person, amount, paidOn, parts, ...b} = list[0], mine = parts.find(p => !p.person), shares = list.map(x => ({person: x.person, amount: x.amount, paidOn: x.paidOn})), all = sum(shares);
     if (b.owe ? shares.some(s => s.person !== person) || all !== b.total : all > b.total) { bad += list.length; continue; }
-    out.bills.push({...b, shares, mine: b.owe ? b.total : b.total - all, photos: []});
+    // Phần của mình phải khớp với khoản nợ, không thì bỏ cách chia và chỉ giữ khoản nợ.
+    const split = b.owe && parts.length > 1 && mine && mine.amount === b.total && parts.every(p => p.amount > 0) ? {total: sum(parts), parts} : null;
+    out.bills.push({...b, split, shares, mine: b.owe ? b.total : b.total - all, photos: []});
   }
   out.reminders = read('Nhắc nợ', ([person, at, again, sent]) => {
     const x = {person: clean(person), at: maybe(at, cellTime), repeat: repeat(again), sentOn: maybe(sent, cellDate)};
